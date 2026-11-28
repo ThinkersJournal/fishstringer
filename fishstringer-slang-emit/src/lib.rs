@@ -803,6 +803,29 @@ fn slang_unary_fp(op: UnaryOp, x: String) -> Result<Spelling, LowerError> {
         // reference `0.5*x*(1+erf(x/sqrt(2)))` without its cancellation for x << 0.
         UnaryOp::Gelu => format!("fs_gelu({x})"),
         UnaryOp::Lgamma => format!("fs_lgamma({x})"),
+        // unpopped 0.66.0 CUDA libm members: no base-profile Slang spelling and none measured here, so declined BY NAME
+        // (typed, never a panic). Pinned for all 15 unary and 7 binary members by `tests/libm_decline.rs`.
+        UnaryOp::Erfinv
+        | UnaryOp::Erfcinv
+        | UnaryOp::Erfcx
+        | UnaryOp::Normcdf
+        | UnaryOp::Normcdfinv
+        | UnaryOp::Tgamma
+        | UnaryOp::Sinpi
+        | UnaryOp::Cospi
+        | UnaryOp::J0
+        | UnaryOp::J1
+        | UnaryOp::Y0
+        | UnaryOp::Y1
+        | UnaryOp::CylBesselI0
+        | UnaryOp::CylBesselI1
+        | UnaryOp::RoundAway => {
+            return Ok(Spelling::Declined(Decline::UnsupportedOp {
+                op: DeclinedOp::Unary(op),
+                why: "CUDA libm member (unpopped 0.66.0): declined by name, not lowered yet"
+                    .to_string(),
+            }));
+        }
         // Backstop: `slang_unary` declines the bit ops before reaching here.
         UnaryOp::Popc | UnaryOp::Clz | UnaryOp::Brev => {
             return Ok(Spelling::Declined(Decline::UnsupportedOp {
@@ -1046,6 +1069,20 @@ fn slang_binary_fp(op: BinaryOp, a: String, b: String, ct: &str) -> Result<Spell
         }
         BinaryOp::Copysign => polyfill::copysign(&a, &b),
         BinaryOp::Nextafter => format!("fs_nextafter({a}, {b})"),
+        // unpopped 0.66.0 CUDA libm members: declined by name (see the unary note above).
+        BinaryOp::Hypot
+        | BinaryOp::Rhypot
+        | BinaryOp::Ldexp
+        | BinaryOp::RemIeee
+        | BinaryOp::Fdim
+        | BinaryOp::Jn
+        | BinaryOp::Yn => {
+            return Ok(Spelling::Declined(Decline::UnsupportedOp {
+                op: DeclinedOp::Binary(op),
+                why: "CUDA libm member (unpopped 0.66.0): declined by name, not lowered yet"
+                    .to_string(),
+            }));
+        }
         BinaryOp::BitAnd
         | BinaryOp::BitOr
         | BinaryOp::BitXor
