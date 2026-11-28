@@ -46,6 +46,9 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("GridDepLaunchDependents", NotYet),
     ("Fence", Lowers),
     ("Assume", Lowers),
+    // The fixture has no launch, so it stops at "a kernel with no launch is not lowered yet", as Let/Load do; omission of the
+    // hint itself is pinned by `tests/libm_decline.rs` (byte-equal, with a positive control).
+    ("ScheduleHint", NotYet),
     ("Collective", Gap),
     ("CollectiveTuple", Gap),
     ("Mma", NotYet),

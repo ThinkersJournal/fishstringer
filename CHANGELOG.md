@@ -4,6 +4,12 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.16.0 — **BREAKING**: take unpopped 0.66.0: 22 CUDA libm members decline by name, `Stmt::ScheduleHint` omitted
+
+Pins `unpopped`, `unpopped-vocab`, `unpopped-cpu-c`, `unpopped-convert` (and the `fixtures` dev-dependency) to 0.66.0 (migration text: the 0.66.0 entry of Unpopped's CHANGELOG.md). **Slang declines the 22 new libm members by name**, typed as `Decline::UnsupportedOp` and never a panic: `UnaryOp::{Erfinv, Erfcinv, Erfcx, Normcdf, Normcdfinv, Tgamma, Sinpi, Cospi, J0, J1, Y0, Y1, CylBesselI0, CylBesselI1, RoundAway}` and `BinaryOp::{Hypot, Rhypot, Ldexp, RemIeee, Fdim, Jn, Yn}`; shipped output for every other op is unchanged. **`Stmt::ScheduleHint` is omitted**, as `Assume` is: a scheduling hint means nothing and is never a fence or barrier; no patent read exists for an AMD lowering, so none is written. Pinned by `tests/libm_decline.rs`: one table over all 22 at f32 and f64 (44 cases, each must reach the Slang decline arm and name the op) and a byte-equal test for both `ScheduleHint` variants with a positive control. `cfamily::binary_f32/_f64` are not used here (grep: no call site; `assert_no_int_div_or_const` and `dtype_tag` are, and compile). Not shown: any device run.
+
+— lane: fishstringer
+
 ## 0.15.0 — take unpopped 0.65.1 (BREAKING upstream; no source change here)
 
 `unpopped`, `unpopped-vocab`, `unpopped-cpu-c` and `unpopped-convert` move from 0.64.0 to 0.65.1 in `fishstringer-slang-emit` and `fishstringer-slang-parse`. Unpopped 0.65.0 is breaking only for `cfamily::unary_f32`/`unary_f64` (now `Result`); this tree uses neither (it uses `cfamily::assert_no_int_div_or_const`, `dtype_tag`, `half_helpers`), so the take is a version bump. Verified at origin/main 87b8efe + this change: `cargo check --workspace --all-targets` clean, `cargo test --workspace` every result line `0 failed` (including `an_assume_never_changes_the_emitted_text_of_the_rest_of_the_kernel`), Cargo.lock holds one copy of each unpopped crate at 0.65.1. A PR vulkane waits on.
