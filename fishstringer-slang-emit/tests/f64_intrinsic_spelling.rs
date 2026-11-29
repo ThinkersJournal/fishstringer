@@ -4,7 +4,8 @@
 //! spells the other 8; `Slang::lower` spells all 32, unchanged. Per-op classification is
 //! measured from the DXIL `dxc -T cs_6_6` writes for the emitted text (an `fptrunc`/`fpext` or a `.f32` call), and, for
 //! the SPIR-V-bound text, from the module `slangc -target spirv` writes (`OpFConvert`). Each measurement runs only when
-//! `slangc` (and `dxc`, `spirv-dis`) are on PATH; set `FISHSTRINGER_REQUIRE_DXC` to make a missing tool fatal.
+//! `slangc`, `dxc`, `spirv-dis` and `spirv-val` are on PATH; `FISHSTRINGER_REQUIRE_SLANGC`, `FISHSTRINGER_REQUIRE_DXC` and
+//! `FISHSTRINGER_REQUIRE_SPIRV_TOOLS` make the missing tool fatal.
 //! NOT shown: any device run.
 
 use std::process::Command;
@@ -85,12 +86,16 @@ fn gen_with(
     }
 }
 
-fn tool(name: &str, arg: &str) -> bool {
+/// Whether `name` runs. A missing tool skips the measurement (UNMEASURED) unless `require_var` is set in the environment.
+fn tool(name: &str, arg: &str, require_var: &str) -> bool {
     let ok = Command::new(name).arg(arg).output().is_ok();
     if !ok {
+        eprintln!(
+            "UNMEASURED: `{name}` is not on PATH, so a measurement that needs it was skipped"
+        );
         assert!(
-            std::env::var_os("FISHSTRINGER_REQUIRE_DXC").is_none(),
-            "FISHSTRINGER_REQUIRE_DXC is set but `{name}` could not be run"
+            std::env::var_os(require_var).is_none(),
+            "{require_var} is set but `{name}` could not be run"
         );
     }
     ok
@@ -116,7 +121,9 @@ fn slangc(source: &str, entry: &str, target: &str, out: &std::path::Path) {
 
 /// DXIL text for `source`, or `None` when slangc or dxc is not on PATH (UNMEASURED).
 fn dxil(source: &str, entry: &str) -> Option<String> {
-    if !(tool("dxc", "-help") && tool("slangc", "-v")) {
+    if !(tool("dxc", "-help", "FISHSTRINGER_REQUIRE_DXC")
+        && tool("slangc", "-v", "FISHSTRINGER_REQUIRE_SLANGC"))
+    {
         return None;
     }
     let dir = tempfile::tempdir().expect("tempdir");
@@ -141,7 +148,10 @@ fn dxil(source: &str, entry: &str) -> Option<String> {
 /// SPIR-V disassembly for `source` and whether `spirv-val --target-env vulkan1.2` accepts it, or `None` when slangc,
 /// spirv-dis or spirv-val is not on PATH (UNMEASURED).
 fn spirv_dis(source: &str, entry: &str) -> Option<(String, bool)> {
-    if !(tool("spirv-dis", "--version") && tool("spirv-val", "--version") && tool("slangc", "-v")) {
+    if !(tool("spirv-dis", "--version", "FISHSTRINGER_REQUIRE_SPIRV_TOOLS")
+        && tool("spirv-val", "--version", "FISHSTRINGER_REQUIRE_SPIRV_TOOLS")
+        && tool("slangc", "-v", "FISHSTRINGER_REQUIRE_SLANGC"))
+    {
         return None;
     }
     let dir = tempfile::tempdir().expect("tempdir");
