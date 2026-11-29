@@ -14,7 +14,7 @@ Atanh Cbrt`; 4 binary: `Pow Rem RemTrunc Atan2`). `lower_spirv` declines 24 of t
 spells the other 8 (`Sqrt Rsqrt Floor Ceil Round Trunc Rem RemTrunc`). `Slang::lower` is target-agnostic and unchanged. An f64
 plan's finite constants now carry the `L` suffix, so they are `double` literals. Tests: `tests/f64_intrinsic_spelling.rs`
 (DXIL from `dxc -T cs_6_6`; SPIR-V from `slangc` and `spirv-val`; the 8/24 split is pinned as an exact set and compared with
-the measurement; controls). No device run.
+the measurement; controls). The SPIR-V measurement needs the Vulkan SDK's `spirv-dis` and `spirv-val`: it runs where they are installed and is skipped, printed as UNMEASURED, in the CI job. No device run.
 
 ## 0.16.0 — **BREAKING**: take unpopped 0.66.0: 22 CUDA libm members decline by name, `Stmt::ScheduleHint` omitted
 
