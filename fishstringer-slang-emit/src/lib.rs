@@ -105,6 +105,16 @@ fn slang_const(v: f64) -> String {
     }
 }
 
+/// A finite constant at an f64 plan: the `L` suffix makes it a `double` literal (an unsuffixed literal is a `float`).
+/// The non-finite constants keep `slang_const`'s spelling.
+fn slang_const_f64(v: f64) -> String {
+    if v.is_finite() {
+        format!("{}L", const_lit(v))
+    } else {
+        slang_const(v)
+    }
+}
+
 /// Slang scalar type for a dtype, or `None` if v1 declines it.
 fn slang_ctype(dt: ElementKind) -> Option<&'static str> {
     match dt {
@@ -420,6 +430,40 @@ impl Backend for Slang {
         plan: &KernelPlan<'_>,
         caps: &CallerCaps,
     ) -> Result<GeneratedKernel, LowerError> {
+        self.lower_plan(plan, caps, Dialect::Plain)
+    }
+}
+
+impl Slang {
+    /// [`Backend::lower`] for text that `dxc` compiles as HLSL. The same text as `lower`, except that 32 f64 ops are
+    /// declined by name (`UnsupportedDtypeForOp`, "f64 intrinsic spelling") instead of spelled; the list is
+    /// `tests/f64_intrinsic_spelling.rs`. Text that `slangc` compiles for SPIR-V keeps using `lower`: its f64 spelling
+    /// is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::lower`], plus the f64 declines above.
+    pub fn lower_hlsl(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
+        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Hlsl)
+    }
+
+    /// [`Backend::lower`] for text that `slangc` compiles to SPIR-V. The same text as `lower`, except that 24 f64 ops are
+    /// declined by name (`UnsupportedDtypeForOp`, "f64 intrinsic spelling") instead of spelled; the other 8 are spelled.
+    /// The two lists are `tests/f64_intrinsic_spelling.rs`. `lower` itself stays target-agnostic.
+    ///
+    /// # Errors
+    ///
+    /// As [`Backend::lower`], plus the f64 declines above.
+    pub fn lower_spirv(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
+        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Spirv)
+    }
+
+    fn lower_plan(
+        &self,
+        plan: &KernelPlan<'_>,
+        caps: &CallerCaps,
+        dialect: Dialect,
+    ) -> Result<GeneratedKernel, LowerError> {
         // The ONE statement of slang's legality surface. The JIT used to keep a
         // parallel copy derived from CUDA's rules and apply it to every backend.
         if !dtype_ok(plan.dtype, plan.key.target).is_supported() {
@@ -490,7 +534,7 @@ impl Backend for Slang {
             assert_no_int_div_or_const(plan.body, plan.dtype, false, false);
         }
         match plan.schedule {
-            Schedule::Scalar => emit_scalar_slang(plan, ctype, n_params, needs_interface),
+            Schedule::Scalar => emit_scalar_slang(plan, ctype, n_params, needs_interface, dialect),
             other => Err(LowerError::UnsupportedSchedule {
                 detail: format!(
                     "slang backend v1: the scalar contiguous Elementwise path ONLY — got                      schedule {other:?}. Vectorized / Strided / Reduction / RowReduce /                      Contraction / Scan / Window / RowSort / Im2Col are follow-ups."
@@ -509,6 +553,7 @@ fn emit_scalar_slang(
     ctype: &str,
     n_params: usize,
     multi_or_hetero: bool,
+    dialect: Dialect,
 ) -> Result<GeneratedKernel, LowerError> {
     // The plan carries an interface (explicit slots, the `n` block and guard) when it reads a Param or has a non-trivial output list.
     let with_block = n_params > 0 || multi_or_hetero;
@@ -577,10 +622,17 @@ fn emit_scalar_slang(
     let acc = |idx: u8| Ok(Spelling::Spelled(format!("input{idx}[i]")));
     // Through the builder — the only route open to a backend outside the `unpopped` crate, which this one now is. No `.arith()`:
     // Slang lowers no struct-typed dtype, so the C infix default is right for everything it spells.
-    let unary = |op, x| slang_unary(op, x, plan.dtype);
-    let binary = |op, a, b| slang_binary(op, a, b, plan.dtype);
+    let unary = |op, x| slang_unary(op, x, plan.dtype, dialect);
+    let binary = |op, a, b| slang_binary(op, a, b, plan.dtype, dialect);
     let select = |c, a, b| slang_select(c, a, b, plan.dtype);
-    let constant = |v| Ok(Spelling::Spelled(slang_const(v)));
+    let f64_plan = plan.dtype == ElementKind::F64;
+    let constant = |v| {
+        Ok(Spelling::Spelled(if f64_plan {
+            slang_const_f64(v)
+        } else {
+            slang_const(v)
+        }))
+    };
     let lowering = Lowering::builder(&acc, &unary, &binary)
         .select(&select)
         .constant(&constant)
@@ -724,7 +776,12 @@ fn param_count(e: &ScalarExpr) -> usize {
 /// Lower a unary op for `dtype` in Slang. f32/f64 share ONE speller (HLSL
 /// intrinsics are overloaded — no `expf` vs `exp` split); integers have no unary
 /// math (the ir admissibility table rejects it, so the panic is the backstop).
-fn slang_unary(op: UnaryOp, x: String, dtype: ElementKind) -> Result<Spelling, LowerError> {
+fn slang_unary(
+    op: UnaryOp,
+    x: String,
+    dtype: ElementKind,
+    dialect: Dialect,
+) -> Result<Spelling, LowerError> {
     // unpopped 0.61 integer bit ops (Popc/Clz/Brev): declined by name at EVERY dtype until a row lowers them
     // (countbits / firstbithigh / reversebits exist in HLSL, but none is spelled or measured here).
     if op.is_bit_op() {
@@ -742,6 +799,15 @@ fn slang_unary(op: UnaryOp, x: String, dtype: ElementKind) -> Result<Spelling, L
                 why: "erf/erfc/gelu/lgamma polyfills are f32 only".to_string(),
             }))
         }
+        // f64 intrinsic spelling, per target (`lower_hlsl`, `lower_spirv`): decline by name. The libm members below
+        // still decline with their own text.
+        ElementKind::F64 if dialect.declines_unary(op) => {
+            Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
+                op: DeclinedOp::Unary(op),
+                dtype: ElementKind::F64,
+                why: dialect.decline_text().to_string(),
+            }))
+        }
         ElementKind::F32 | ElementKind::F32Strict | ElementKind::F64 => slang_unary_fp(op, x),
         other => Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
             op: DeclinedOp::Unary(op),
@@ -749,6 +815,111 @@ fn slang_unary(op: UnaryOp, x: String, dtype: ElementKind) -> Result<Spelling, L
             why: "v1 unary is float/double; integer dtypes have no unary math".to_string(),
         })),
     }
+}
+
+/// Which compiler reads the text: `Plain` is target-agnostic Slang (`lower`), `Hlsl` is read by `dxc` (`lower_hlsl`),
+/// `Spirv` by `slangc -target spirv` (`lower_spirv`). It only selects the f64 declines.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Dialect {
+    Plain,
+    Hlsl,
+    Spirv,
+}
+
+impl Dialect {
+    fn declines_unary(self, op: UnaryOp) -> bool {
+        match self {
+            Dialect::Plain => false,
+            Dialect::Hlsl => f64_unary_hlsl_declined(op),
+            Dialect::Spirv => f64_unary_spirv_declined(op),
+        }
+    }
+    fn declines_binary(self, op: BinaryOp) -> bool {
+        match self {
+            Dialect::Plain => false,
+            Dialect::Hlsl => matches!(
+                op,
+                BinaryOp::Pow | BinaryOp::Rem | BinaryOp::RemTrunc | BinaryOp::Atan2
+            ),
+            Dialect::Spirv => matches!(op, BinaryOp::Pow | BinaryOp::Atan2),
+        }
+    }
+    fn decline_text(self) -> &'static str {
+        match self {
+            Dialect::Hlsl => "f64 intrinsic spelling: not lowered at f64 for the HLSL target yet",
+            Dialect::Spirv => {
+                "f64 intrinsic spelling: not lowered at f64 for the SPIR-V target yet"
+            }
+            Dialect::Plain => "f64 intrinsic spelling",
+        }
+    }
+}
+
+/// Unary ops that `lower_spirv` declines at f64 (22), listed from the `spirv-val` measurement in
+/// `tests/f64_intrinsic_spelling.rs`. The other 6 of the 28 that `lower_hlsl` declines are spelled.
+fn f64_unary_spirv_declined(op: UnaryOp) -> bool {
+    matches!(
+        op,
+        UnaryOp::Exp
+            | UnaryOp::Log
+            | UnaryOp::Tanh
+            | UnaryOp::Sigmoid
+            | UnaryOp::Silu
+            | UnaryOp::Sin
+            | UnaryOp::Cos
+            | UnaryOp::Exp2
+            | UnaryOp::Log2
+            | UnaryOp::Expm1
+            | UnaryOp::Log10
+            | UnaryOp::Log1p
+            | UnaryOp::Sinh
+            | UnaryOp::Cosh
+            | UnaryOp::Tan
+            | UnaryOp::Asin
+            | UnaryOp::Acos
+            | UnaryOp::Atan
+            | UnaryOp::Asinh
+            | UnaryOp::Acosh
+            | UnaryOp::Atanh
+            | UnaryOp::Cbrt
+    )
+}
+
+/// Unary ops that `lower_hlsl` declines at f64, listed from the per-op measurement in `tests/f64_intrinsic_spelling.rs`
+/// (f64 intrinsic spelling). Every other op either spells with double-capable operators
+/// (`Neg Abs Sqr Recip Relu Sign Step`) or declines elsewhere (helpers, libm members, bit ops).
+fn f64_unary_hlsl_declined(op: UnaryOp) -> bool {
+    matches!(
+        op,
+        UnaryOp::Sqrt
+            | UnaryOp::Rsqrt
+            | UnaryOp::Exp
+            | UnaryOp::Log
+            | UnaryOp::Tanh
+            | UnaryOp::Sigmoid
+            | UnaryOp::Silu
+            | UnaryOp::Sin
+            | UnaryOp::Cos
+            | UnaryOp::Floor
+            | UnaryOp::Ceil
+            | UnaryOp::Round
+            | UnaryOp::Trunc
+            | UnaryOp::Exp2
+            | UnaryOp::Log2
+            | UnaryOp::Expm1
+            | UnaryOp::Log10
+            | UnaryOp::Log1p
+            | UnaryOp::Sinh
+            | UnaryOp::Cosh
+            | UnaryOp::Tan
+            | UnaryOp::Asin
+            | UnaryOp::Acos
+            | UnaryOp::Atan
+            | UnaryOp::Asinh
+            | UnaryOp::Acosh
+            | UnaryOp::Atanh
+            | UnaryOp::Cbrt
+    )
 }
 
 /// Slang unary spellers (overloaded over float/double). Intrinsics that HLSL/Slang
@@ -1016,9 +1187,17 @@ fn slang_binary(
     a: String,
     b: String,
     dtype: ElementKind,
+    dialect: Dialect,
 ) -> Result<Spelling, LowerError> {
     match dtype {
         ElementKind::F32 | ElementKind::F32Strict => slang_binary_fp(op, a, b, "float"),
+        ElementKind::F64 if dialect.declines_binary(op) => {
+            Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
+                op: DeclinedOp::Binary(op),
+                dtype: ElementKind::F64,
+                why: dialect.decline_text().to_string(),
+            }))
+        }
         ElementKind::F64 => slang_binary_fp(op, a, b, "double"),
         ElementKind::I32 | ElementKind::U32 | ElementKind::I64 => slang_binary_int(op, a, b, dtype),
         other => Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
@@ -1260,7 +1439,8 @@ mod tests {
             BinaryOp::Shl,
             BinaryOp::Shr,
         ] {
-            let sp = slang_binary(op, "a".into(), "b".into(), ElementKind::U32).unwrap();
+            let sp =
+                slang_binary(op, "a".into(), "b".into(), ElementKind::U32, Dialect::Plain).unwrap();
             assert!(matches!(sp, Spelling::Spelled(_)), "{op:?} declined at U32");
         }
         // Control: the logical ops stay the Bool surface and decline at U32.
@@ -1269,6 +1449,7 @@ mod tests {
             "a".into(),
             "b".into(),
             ElementKind::U32,
+            Dialect::Plain,
         );
         assert!(matches!(sp.unwrap(), Spelling::Declined(_)));
     }
@@ -1525,7 +1706,7 @@ mod tests {
     #[test]
     fn f64_uses_double_and_same_overloaded_intrinsics() {
         use unpopped::ir::UnaryOp;
-        let op = OpDef::elementwise("s", 1, &[ElementKind::F64], input(0).unary(UnaryOp::Sqrt));
+        let op = OpDef::elementwise("s", 1, &[ElementKind::F64], input(0).unary(UnaryOp::Abs));
         let k = generate(&op, &unary_scalar_key(ElementKind::F64, 8), &Slang);
         assert!(
             k.source.contains("StructuredBuffer<double> input0;"),
@@ -1533,8 +1714,8 @@ mod tests {
             k.source
         );
         assert!(
-            k.source.contains("output[i] = sqrt(input0[i]);"),
-            "overloaded sqrt missing:\n{}",
+            k.source.contains("output[i] = abs(input0[i]);"),
+            "overloaded abs missing:\n{}",
             k.source
         );
     }
@@ -1825,12 +2006,7 @@ mod tests {
                 &Slang,
             ),
             generate(
-                &OpDef::elementwise(
-                    "sqrtd",
-                    1,
-                    &[ElementKind::F64],
-                    input(0).unary(UnaryOp::Sqrt),
-                ),
+                &OpDef::elementwise("absd", 1, &[ElementKind::F64], input(0).unary(UnaryOp::Abs)),
                 &unary_scalar_key(ElementKind::F64, 8),
                 &Slang,
             ),
