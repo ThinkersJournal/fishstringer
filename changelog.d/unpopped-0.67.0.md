@@ -1,0 +1,3 @@
+kind: **BREAKING**: take `unpopped` 0.67.0; `LaunchGrid` and `max_depth` decline by name
+---
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` are now 0.67.0 (breaking upstream: a new `Stmt::LaunchGrid` and `KernelFn::max_depth`). The Slang and HLSL entry points decline both by name with a typed `slang target gap: ` reason: the `LaunchGrid` statement wherever it sits, and a function that declares `max_depth` as a lone kernel, a module entry or a callee. `Slang::lower` is now documented as target-agnostic, with `lower_hlsl` and `lower_spirv` for f64. Pinned by `tests/published_fixtures_decline_by_name.rs`.

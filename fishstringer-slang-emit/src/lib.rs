@@ -421,6 +421,8 @@ impl Backend for Slang {
         dtype_ok(dtype, target)
     }
 
+    /// Target-agnostic Slang text. For f64, use [`Slang::lower_hlsl`] or [`Slang::lower_spirv`], which decline by name the ops
+    /// their target does not spell.
     fn lower(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
         self.lower_with(plan, &CallerCaps::LEGACY)
     }
