@@ -960,6 +960,13 @@ fn stmts(
                     "a pending-matrix-multiply wait (declined by name, docs/PATENT_SWEEP.md)",
                 ));
             }
+            // Defence in depth, as above: `gaps.rs` declines it first.
+            Stmt::LaunchGrid { .. } => {
+                return Err(no(
+                    kernel,
+                    "a LaunchGrid statement (unpopped 0.67.0): declined by name",
+                ));
+            }
             Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {
                 return Err(no(
                     kernel,

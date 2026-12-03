@@ -44,6 +44,11 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
             return Some("cluster launch: Vulkan compute has no thread-block clusters".into());
         }
     }
+    if let Some(depth) = kernel.max_depth {
+        return Some(format!(
+            "bounded recursion (`KernelFn::max_depth` = {depth}, unpopped 0.67.0): declined by name; only a CUDA target spells it"
+        ));
+    }
     block_gap(&kernel.body, hlsl)
 }
 
@@ -139,6 +144,10 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         // medium claims remain NEEDS MORE as read". No transpose and no saturating variant (US12405770B2 hold).
         Stmt::TileLoad { .. } | Stmt::TileMma { .. } | Stmt::TileFill { .. } | Stmt::TileStore { .. } => Some(
             "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0): declined by name; lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read".into(),
+        ),
+        // unpopped 0.67.0: declined by name on every non-CUDA target (see the note on the statement in unpopped).
+        Stmt::LaunchGrid { .. } => Some(
+            "LaunchGrid statement (unpopped 0.67.0, a new grid started by a running kernel): declined by name; only a CUDA target spells it".into(),
         ),
         Stmt::Collective { kind, scope, .. } if hlsl => hlsl_collective_gap(kind, *scope),
         Stmt::Collective { .. } | Stmt::CollectiveTuple { .. } => Some(

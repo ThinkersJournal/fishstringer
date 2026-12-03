@@ -9,7 +9,7 @@ use fishstringer_slang_emit::{GAP_PREFIX, Slang};
 use unpopped::backend::{Backend, LowerError};
 use unpopped::fixtures::{Fixture, fixture, fixtures};
 use unpopped::ir::ReduceOp;
-use unpopped::kernel::{CollectiveKind, KernelFn, Stmt, check_kernel};
+use unpopped::kernel::{CollectiveKind, KernelFn, Stmt, check_kernel, check_module};
 
 /// What the Slang emitter does with a fixture.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -80,6 +80,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("Call", NotYet),
     ("CallTuple", NotYet),
     ("ExternCall", NotYet),
+    ("LaunchGrid", Gap),
 ];
 
 fn lower(f: &Fixture) -> Result<String, LowerError> {
@@ -140,6 +141,7 @@ fn the_gap_declines_name_their_construct() {
         ("CopyUnpack", "CopyUnpack"),
         ("MbarInit", "mbarrier statement"),
         ("Wgmma", "Wgmma"),
+        ("LaunchGrid", "LaunchGrid statement"),
     ] {
         let Err(LowerError::UnsupportedKernel { detail }) = lower(&fixture(name).unwrap()) else {
             panic!("{name} did not decline");
@@ -181,5 +183,37 @@ fn exclusive_and_inclusive_scans_decline_by_name() {
             );
             assert!(detail.contains("collective statement"), "{detail}");
         }
+    }
+}
+
+/// unpopped 0.67.0 bounded recursion: a function that declares `max_depth` declines by name, as a lone kernel, as a module
+/// entry and as a callee. Control: the same fixtures without the bound do not give that reason.
+#[test]
+fn a_max_depth_declines_by_name_wherever_the_function_is() {
+    let reason = |r: Result<_, LowerError>| match r {
+        Ok(_) => String::new(),
+        Err(LowerError::UnsupportedKernel { detail }) => detail,
+        Err(e) => panic!("not a typed decline: {e:?}"),
+    };
+    let is_it = |d: &str| d.starts_with(GAP_PREFIX) && d.contains("bounded recursion");
+
+    let Some(Fixture::Kernel(k)) = fixture("Assume") else {
+        panic!("the Assume fixture is a kernel");
+    };
+    assert!(!is_it(&reason(Slang.lower_kernel(&k))));
+    let bounded = k.with_max_depth(3);
+    assert!(is_it(&reason(Slang.lower_kernel(&bounded))));
+    assert!(is_it(&reason(Slang.lower_kernel_hlsl(&bounded))));
+
+    let Some(Fixture::Module { module, entry }) = fixture("Call") else {
+        panic!("the Call fixture is a module");
+    };
+    assert!(!is_it(&reason(Slang.lower_module(&module, entry))));
+    for f in 0..module.fns.len() {
+        let mut m = module.clone();
+        m.fns[f].max_depth = Some(3);
+        check_module(&m, entry).unwrap_or_else(|e| panic!("fn {f}: not checker-valid: {e:?}"));
+        let d = reason(Slang.lower_module(&m, entry));
+        assert!(is_it(&d), "fn {f}: {d}");
     }
 }
