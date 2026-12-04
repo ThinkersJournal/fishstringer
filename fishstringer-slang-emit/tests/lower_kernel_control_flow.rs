@@ -6,7 +6,7 @@ use std::process::Command;
 
 use fishstringer_slang_emit::Slang;
 use unpopped::backend::{Backend, LowerError};
-use unpopped::exec::{ExecId, LaunchShape};
+use unpopped::exec::{ExecId, GridDim, LaunchShape};
 use unpopped::ir::{BinaryOp, ScalarExpr};
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
 use unpopped_vocab::ElementKind;
@@ -146,4 +146,42 @@ fn a_for_step_that_is_not_a_nonzero_constant_declines_by_name() {
     // a constant zero step
     let d = decline(&positive_sum(ScalarExpr::ConstInt(0, ElementKind::U32)));
     assert!(d.contains("For: step not a nonzero constant"), "{d}");
+}
+
+#[test]
+fn a_for_step_made_of_launch_constants_is_emitted_as_its_value() {
+    let dim = |id| Box::new(ScalarExpr::Exec(id));
+    let step = ScalarExpr::Mul(dim(ExecId::GridDim(0)), dim(ExecId::BlockDim(0)));
+    let mut k = positive_sum(step);
+    k.launch = Some(LaunchShape::new([8, 1, 1], [3, 1, 1]));
+    let g = Slang.lower_kernel(&k).expect("lowers");
+    assert!(g.source.contains("l1 += ((uint)24)"), "{}", g.source);
+}
+
+#[test]
+fn a_grid_derived_from_parameters_has_no_grid_dim_constant() {
+    let grid_dim = ScalarExpr::Exec(ExecId::GridDim(0));
+    // in a step, and in any other expression
+    let as_step = positive_sum(grid_dim.clone());
+    let mut as_value = positive_sum(ScalarExpr::ConstInt(1, ElementKind::U32));
+    as_value.locals.push(LocalDecl::scalar(ElementKind::U32));
+    as_value.body.0.insert(
+        0,
+        Stmt::Let {
+            local: 4,
+            init: grid_dim,
+        },
+    );
+    for (mut k, why) in [
+        (as_step, "For: step not a nonzero constant"),
+        (as_value, "GridDim of a grid derived from parameters"),
+    ] {
+        k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]).with_grid_dims([
+            GridDim::Param(2),
+            GridDim::Static(1),
+            GridDim::Static(1),
+        ]));
+        let d = decline(&k);
+        assert!(d.contains(why), "{d}");
+    }
 }
