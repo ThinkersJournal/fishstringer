@@ -3,7 +3,7 @@
 //!
 //! **Covered:** a *launched* kernel whose parameters are buffers of `F32`/`I32`/`U32` (any known rank) and scalars of
 //! those types, with the statements `Let`, `Load`, `Assign`, `Store` and the expressions `Local`, `Const`, `ConstInt`,
-//! `Exec` (`ThreadIdx`, `BlockIdx`, `BlockDim`, `GridDim`), `Add`, `Sub`, `Mul`.
+//! `Exec` (`ThreadIdx`, `BlockIdx`, `BlockDim`, `GridDim`), `Add`, `Sub`, `Mul`, and `Abs` of an `F32`.
 //!
 //! **Control flow and masks (E4).** `If`, `While`, `For`, `Break`, `Continue`, `Return`, `MaskedLoad`, `MaskedStore`, with
 //! the comparisons `CmpEq/Ne/Lt/Le/Gt/Ge` as conditions. A condition or mask that is not a comparison is tested `!= 0`. A
@@ -62,7 +62,7 @@ use std::collections::BTreeSet;
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::{ExecId, Extent, MemorySpace, Scope};
 
-use unpopped::ir::{BinaryOp, QualOp, ReduceOp, RoundMode, Saturation, ScalarExpr};
+use unpopped::ir::{BinaryOp, QualOp, ReduceOp, RoundMode, Saturation, ScalarExpr, UnaryOp};
 use unpopped::kernel::{
     AtomicOp, Block, BodyText, BufferRole, CallArg, CollectiveKind, KernelFn, Module, ParamKind,
     Place, ShuffleMode, Stmt, VoteKind, check_kernel, check_module,
@@ -129,6 +129,7 @@ fn expr_ty(kernel: &KernelFn, e: &ScalarExpr) -> Option<ElementKind> {
         ScalarExpr::Exec(_) => Some(ElementKind::U32),
         ScalarExpr::Cast(_, spec) => Some(spec.to),
         ScalarExpr::Add(a, _) | ScalarExpr::Sub(a, _) | ScalarExpr::Mul(a, _) => expr_ty(kernel, a),
+        ScalarExpr::Unary(UnaryOp::Abs, a) => expr_ty(kernel, a),
         _ => None,
     }
 }
@@ -289,6 +290,10 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
             Some(c) => bin(a, c, b),
             None => Err(no(kernel, "this expression")),
         },
+        // `|x|` clears the sign bit and nothing else, so a NaN keeps its payload. `F32` operands only.
+        ScalarExpr::Unary(UnaryOp::Abs, a) if expr_ty(kernel, a) == Some(ElementKind::F32) => Ok(
+            format!("asfloat(asuint({}) & 0x7fffffffu)", spell(kernel, a)?),
+        ),
         // Named, so a decline says which op: the unpopped 0.61 integer bit ops (Popc/Clz/Brev) are not lowered yet
         // (HLSL `countbits`/`firstbithigh`/`reversebits` exist; `firstbithigh(0)` is -1, not the IR's `Clz(0) == w`).
         ScalarExpr::Unary(op, _) => Err(no(kernel, &format!("the unary op {op:?}"))),

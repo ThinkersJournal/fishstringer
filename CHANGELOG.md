@@ -4,9 +4,17 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.19.0 — **BREAKING**: take `unpopped` 0.69.0 (breaking upstream); `lower_kernel` lowers `Abs` of an `F32`
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` are now 0.69.0, and `kiss-vulkan-vocab` is 0.38.2. `unpopped` types are in this project's public API, so a consumer moves to the same `unpopped` version.
+
+`lower_kernel` emits `|x|` of an `F32` as a sign-bit clear. Other operand types decline by name. The `unpopped::launch_cases` case `fma_shape_f32` now lowers and compiles with `slangc`, so 10 of 11 cases lower. Not run on a device.
+
 ## 0.18.1 — `lower_kernel` lowers a grid-stride loop; `GridDim` of a parameter-derived grid declines
 
 A `For` whose step is built from `BlockDim` and a fixed `GridDim` (products, sums, integer casts) is now emitted with that value; it declined before, so every `unpopped::launch_cases` case did. With `LaunchShape::grid_dims` set, `GridDim` declines by name. `tests/launch_corpus.rs` runs the corpus (11 cases at `unpopped` 0.68.0): 9 lower and compile with `slangc`; `fma_shape_f32` (unary `Abs`) and `div_f32` decline by name. Not run on a device.
+
+Before 0.18.1 (0.4.0 to 0.17.0), a launch whose grid was given by dimensions (`LaunchShape::grid_dims`) had `GridDim` spelled from the placeholder `LaunchShape::grid` value, so the generated shader could compute with a grid size of 1; `lower_kernel` now declines that launch instead. The two library versions still on crates.io then were 0.16.1 and 0.17.0; earlier ones are yanked.
 
 ## 0.18.0 — **BREAKING**: take `unpopped` 0.68.0 (breaking upstream: `QualOp::Cos`)
 

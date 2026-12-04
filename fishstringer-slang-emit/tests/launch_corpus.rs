@@ -10,10 +10,7 @@ use unpopped::kernel_interface::KernelInterface;
 use unpopped::launch_cases::launch_cases;
 
 /// `(case, part of the decline reason)`. `div_f32`: the corpus wants an IEEE-rounded divide or a decline.
-const DECLINED: [(&str, &str); 2] = [
-    ("fma_shape_f32", "the unary op Abs"),
-    ("div_f32", "this expression"),
-];
+const DECLINED: [(&str, &str); 1] = [("div_f32", "this expression")];
 
 #[test]
 fn every_launch_case_lowers_with_the_interface_and_compiles() {
