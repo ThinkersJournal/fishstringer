@@ -8,7 +8,7 @@
 //! **Control flow and masks (E4).** `If`, `While`, `For`, `Break`, `Continue`, `Return`, `MaskedLoad`, `MaskedStore`, with
 //! the comparisons `CmpEq/Ne/Lt/Le/Gt/Ge` as conditions. A condition or mask that is not a comparison is tested `!= 0`. A
 //! masked access sits inside the branch, so memory is untouched when the mask is false. A `For` is emitted only when its
-//! step is a nonzero constant (the oracle traps on a zero step and a GPU cannot): otherwise it declines
+//! step is a nonzero constant at compile time (a literal, or `BlockDim`/fixed `GridDim` products, as a grid-stride loop uses) (the oracle traps on a zero step and a GPU cannot): otherwise it declines
 //! `For: step not a nonzero constant`. Its bounds are evaluated once. No loop hint is emitted (the IR has none). Locals are
 //! declared once at the top of the entry, because the IR scopes a local by its declaring statement.
 //!
@@ -181,6 +181,30 @@ fn axis(a: u8) -> Option<&'static str> {
     ["x", "y", "z"].get(usize::from(a)).copied()
 }
 
+/// The value of a `For` step known when the kernel is compiled: integer constants, `BlockDim`, a fixed `GridDim`, their
+/// products and sums, and integer casts of those. Every value on the way must fit `int`, so no emitted type would wrap it.
+fn const_step(kernel: &KernelFn, e: &ScalarExpr) -> Option<i64> {
+    let fits = |v: i64| i32::try_from(v).is_ok().then_some(v);
+    let go = |x: &ScalarExpr| const_step(kernel, x);
+    match e {
+        ScalarExpr::ConstInt(v, ek) if is_int_ty(*ek) => fits(*v),
+        ScalarExpr::Exec(ExecId::BlockDim(a)) => {
+            let n = kernel.launch.as_ref()?.block.get(usize::from(*a))?;
+            fits(i64::from(*n))
+        }
+        ScalarExpr::Exec(ExecId::GridDim(a)) => {
+            let l = kernel.launch.as_ref().filter(|l| l.grid_dims.is_none())?;
+            fits(i64::from(*l.grid.get(usize::from(*a))?))
+        }
+        ScalarExpr::Add(a, b) => fits(go(a)?.checked_add(go(b)?)?),
+        ScalarExpr::Mul(a, b) => fits(go(a)?.checked_mul(go(b)?)?),
+        ScalarExpr::Cast(x, spec) if is_int_ty(spec.to) && spec.sat == Saturation::Wrap => {
+            go(x).filter(|v| spec.to != ElementKind::U32 || *v >= 0)
+        }
+        _ => None,
+    }
+}
+
 fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
     // A callee has no launch: BlockDim/GridDim in it are declined by name; the entry always has one.
     let launch = kernel.launch.as_ref();
@@ -223,7 +247,12 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
             .map(|n| format!("{n}u"))
             .ok_or_else(|| no(kernel, "BlockDim axis")),
         ScalarExpr::Exec(ExecId::GridDim(a)) => launch
-            .ok_or_else(|| no(kernel, "a launch id in a callee"))?
+            .ok_or_else(|| no(kernel, "a launch id in a callee"))
+            // With `grid_dims` the grid comes from the launch's arguments and `grid` is a placeholder `[1, 1, 1]`.
+            .and_then(|l| match l.grid_dims {
+                None => Ok(l),
+                Some(_) => Err(no(kernel, "GridDim of a grid derived from parameters")),
+            })?
             .grid
             .get(usize::from(*a))
             .map(|n| format!("{n}u"))
@@ -592,17 +621,14 @@ fn stmts(
                 ..
             } => {
                 // The oracle traps on a zero step and a GPU cannot, so only a constant, nonzero step is emitted.
-                let ScalarExpr::ConstInt(k, _) = step else {
+                let Some(k) = const_step(kernel, step).filter(|k| *k != 0) else {
                     return Err(no(kernel, "For: step not a nonzero constant"));
                 };
-                if *k == 0 {
-                    return Err(no(kernel, "For: step not a nonzero constant"));
-                }
                 let ty = local_ty(kernel, *local)?;
                 cx.declared.insert(*local);
                 let t = cx.tmp;
                 cx.tmp += 1;
-                let cmp = if *k > 0 { "<" } else { ">" };
+                let cmp = if k > 0 { "<" } else { ">" };
                 // The bounds are evaluated once, before the first pass.
                 out.push_str(&format!(
                     "{p}{{ {ty} e{t}_ = {}; for (l{local} = {}; l{local} {cmp} e{t}_; l{local} += (({ty}){k})) {{\n",
