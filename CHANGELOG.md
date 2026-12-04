@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.18.0 — **BREAKING**: take `unpopped` 0.68.0 (breaking upstream: `QualOp::Cos`)
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` are now 0.68.0. Upstream, the exhaustive `QualOp` gained `Cos` and `ApproxSpelling` gained `Cosf`, so a downstream match on either needs the new arm. No `Qualified` operation is lowered; `lower_kernel` now names the op in that decline (`the qualified op Cos`).
+
 ## 0.17.1 — take `kiss-vulkan-vocab` 0.36.0
 
 `fishstringer-slang-emit` moves from `kiss-vulkan-vocab` 0.6.0 to 0.36.0. The two published sources (`src/`) are identical and both are vocabulary 7, so `vulkan_arith_tokens()`, `KernelInterface::requires` and the emitted text do not change. Verified by diffing the two crate sources and by the workspace tests.
