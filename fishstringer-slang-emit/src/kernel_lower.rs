@@ -62,7 +62,7 @@ use std::collections::BTreeSet;
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::{ExecId, Extent, MemorySpace, Scope};
 
-use unpopped::ir::{BinaryOp, ReduceOp, RoundMode, Saturation, ScalarExpr};
+use unpopped::ir::{BinaryOp, QualOp, ReduceOp, RoundMode, Saturation, ScalarExpr};
 use unpopped::kernel::{
     AtomicOp, Block, BodyText, BufferRole, CallArg, CollectiveKind, KernelFn, Module, ParamKind,
     Place, ShuffleMode, Stmt, VoteKind, check_kernel, check_module,
@@ -263,6 +263,14 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         // Named, so a decline says which op: the unpopped 0.61 integer bit ops (Popc/Clz/Brev) are not lowered yet
         // (HLSL `countbits`/`firstbithigh`/`reversebits` exist; `firstbithigh(0)` is -1, not the IR's `Clz(0) == w`).
         ScalarExpr::Unary(op, _) => Err(no(kernel, &format!("the unary op {op:?}"))),
+        // No `Qualified` operation is lowered (unpopped 0.68.0 added `QualOp::Cos`); a decline never lowers the bare op.
+        ScalarExpr::Qualified(x, _) => Err(no(
+            kernel,
+            &QualOp::of(x).map_or_else(
+                || "a qualified expression".into(),
+                |(op, _)| format!("the qualified op {op:?}"),
+            ),
+        )),
         _ => Err(no(kernel, "this expression")),
     }
 }
