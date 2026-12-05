@@ -188,7 +188,7 @@ fn const_step(kernel: &KernelFn, e: &ScalarExpr) -> Option<i64> {
     let fits = |v: i64| i32::try_from(v).is_ok().then_some(v);
     let go = |x: &ScalarExpr| const_step(kernel, x);
     match e {
-        ScalarExpr::ConstInt(v, ek) if is_int_ty(*ek) => fits(*v),
+        ScalarExpr::ConstInt(v, ek) if is_int_ty(*ek) => i64::try_from(*v).ok().and_then(fits),
         ScalarExpr::Exec(ExecId::BlockDim(a)) => {
             let n = kernel.launch.as_ref()?.block.get(usize::from(*a))?;
             fits(i64::from(*n))

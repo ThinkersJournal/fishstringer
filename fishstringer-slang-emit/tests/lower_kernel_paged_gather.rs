@@ -55,7 +55,7 @@ const PAGE: i64 = 16;
 const DIM: i64 = 64;
 
 fn ci(v: i64, t: ElementKind) -> ScalarExpr {
-    ScalarExpr::ConstInt(v, t)
+    ScalarExpr::ConstInt(v.into(), t)
 }
 
 fn bx(e: ScalarExpr) -> Box<ScalarExpr> {
