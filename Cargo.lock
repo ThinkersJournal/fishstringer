@@ -390,9 +390,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unpopped"
-version = "0.69.1"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35a134cc06be828a9d718fc31df7768686dda85c7f8ceae8047294f5d40073ad"
+checksum = "e23a3c90cb0456988de2132668a4b74e357d5f9132815f0fe5c901d2ff73c32f"
 dependencies = [
  "libm",
  "serde",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-convert"
-version = "0.69.1"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79c33d00ef696641c941981b26eeea6fcbdd66176f24c984d942fde7bedcae3c"
+checksum = "0bd117ac976c4002bbff87dc951edb091b32f2e2488b474fb2cc56273c12fdce"
 dependencies = [
  "tree-sitter",
  "unpopped",
@@ -413,9 +413,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.69.1"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "679399934c8a273d778f1a04e9b144d563de85478ce523c7c9c3587f8018f10b"
+checksum = "b9ee957768c9f2b08037963023afc09eedce3cd83cbf90b25556298459ccf650"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -423,9 +423,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.69.1"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a61d57c16f70411c716aae1129db092c382663d834e809cecdf32ebc5475f308"
+checksum = "10d05e44881e50afd84a67438f360d24bf203d3cfc380781bf790fd5f2dbd37e"
 dependencies = [
  "float8",
  "half",

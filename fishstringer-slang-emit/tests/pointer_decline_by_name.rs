@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! unpopped 0.70.0 pointer locals, `Stmt::SetPtr` and `Place::Ptr`: each declines by name (a typed gap).
+
+use fishstringer_slang_emit::{GAP_PREFIX, Slang};
+use unpopped::backend::{Backend, LowerError};
+use unpopped::exec::MemorySpace;
+use unpopped::ir::ScalarExpr;
+use unpopped::kernel::{Block, KernelFn, LocalDecl, Place, PtrBase, PtrExpr, Stmt};
+use unpopped_vocab::ElementKind;
+
+fn decline(locals: Vec<LocalDecl>, body: Vec<Stmt>) -> String {
+    let k = KernelFn::new("k", ElementKind::F32, vec![], locals, Block(body));
+    match Slang.lower_kernel(&k) {
+        Err(LowerError::UnsupportedKernel { detail }) => detail,
+        other => panic!("expected UnsupportedKernel, got {other:?}"),
+    }
+}
+
+#[test]
+fn pointer_constructs_decline_by_name() {
+    let zero = || ScalarExpr::ConstInt(0, ElementKind::U32);
+    let cases = [
+        (
+            decline(
+                vec![LocalDecl::pointer(ElementKind::F32, MemorySpace::Global)],
+                vec![Stmt::Return],
+            ),
+            "pointer local",
+        ),
+        (
+            decline(
+                vec![],
+                vec![Stmt::SetPtr {
+                    local: 0,
+                    value: PtrExpr::Base {
+                        base: PtrBase::Buffer(0),
+                        index: zero(),
+                    },
+                }],
+            ),
+            "SetPtr statement",
+        ),
+        (
+            decline(
+                vec![],
+                vec![Stmt::Load {
+                    local: 0,
+                    place: Place::Ptr {
+                        local: 0,
+                        offset: zero(),
+                    },
+                }],
+            ),
+            "pointer place",
+        ),
+    ];
+    for (d, what) in cases {
+        assert!(d.starts_with(GAP_PREFIX), "{d}");
+        assert!(d.contains(what), "{d}");
+    }
+}

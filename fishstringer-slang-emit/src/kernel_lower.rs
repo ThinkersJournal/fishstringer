@@ -1000,6 +1000,13 @@ fn stmts(
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
+            Stmt::SetPtr { .. } => {
+                return Err(no(
+                    kernel,
+                    "a SetPtr statement (unpopped 0.70.0): declined by name",
+                ));
+            }
+            // Defence in depth, as above: `gaps.rs` declines it first.
             Stmt::LaunchGrid { .. } => {
                 return Err(no(
                     kernel,
