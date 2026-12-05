@@ -33,6 +33,11 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
             ));
         }
     }
+    if let Some(i) = kernel.locals.iter().position(|d| d.pointer.is_some()) {
+        return Some(format!(
+            "pointer local `l{i}` (unpopped 0.70.0): declined by name"
+        ));
+    }
     if let Some(l) = &kernel.launch {
         if l.devices > 1 {
             return Some(format!(
@@ -59,6 +64,9 @@ fn place_gap(p: &Place) -> Option<String> {
         }
         Place::Peer { .. } => {
             Some("peer-device place: Vulkan compute has no peer-device addressing".into())
+        }
+        Place::Ptr { .. } => {
+            Some("pointer place (`Place::Ptr`, unpopped 0.70.0): declined by name".into())
         }
         Place::Multicast { .. } => Some("multicast place: Vulkan compute has no multimem".into()),
         _ => None,
@@ -101,6 +109,7 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
 
 fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
     match s {
+        Stmt::SetPtr { .. } => Some("SetPtr statement (unpopped 0.70.0): declined by name".into()),
         // Held on board 434 = C (CireSnave 2026-11-13): Slang to SPIR-V is non-NVIDIA, so these four are declined by
         // name. See docs/PATENT_SWEEP.md. A rule for what this target may ever emit, not a missing feature.
         Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => Some(

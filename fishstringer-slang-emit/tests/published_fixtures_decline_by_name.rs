@@ -81,6 +81,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("CallTuple", NotYet),
     ("ExternCall", NotYet),
     ("LaunchGrid", Gap),
+    ("SetPtr", Gap),
 ];
 
 fn lower(f: &Fixture) -> Result<String, LowerError> {
@@ -142,6 +143,7 @@ fn the_gap_declines_name_their_construct() {
         ("MbarInit", "mbarrier statement"),
         ("Wgmma", "Wgmma"),
         ("LaunchGrid", "LaunchGrid statement"),
+        ("SetPtr", "pointer local"),
     ] {
         let Err(LowerError::UnsupportedKernel { detail }) = lower(&fixture(name).unwrap()) else {
             panic!("{name} did not decline");

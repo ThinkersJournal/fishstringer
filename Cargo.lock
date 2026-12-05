@@ -69,15 +69,15 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "fishstringer"
-version = "0.19.0"
+version = "0.20.0"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.19.0"
+version = "0.20.0"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "fishstringer-slang-parse",
  "kiss-vulkan-vocab",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",
@@ -161,9 +161,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "kiss-vulkan-vocab"
-version = "0.38.2"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ccce7b54d5307c339e41de5c7cb2eeb39e5a52c299c4a742e1f36edb5dad15b"
+checksum = "efe99011e9a1017075eb31367e4bcfcb39a0c82d3cfc0914949899b93d53a7aa"
 
 [[package]]
 name = "libc"
@@ -390,9 +390,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unpopped"
-version = "0.69.0"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a83a4326b5a71e05736ac2a21e3f36056077489dba9672d924567866abe6fa4d"
+checksum = "e23a3c90cb0456988de2132668a4b74e357d5f9132815f0fe5c901d2ff73c32f"
 dependencies = [
  "libm",
  "serde",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-convert"
-version = "0.69.0"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f8b5dec6db66984b37caada222d96d663558711711969eef7456bd2e0961a7a"
+checksum = "0bd117ac976c4002bbff87dc951edb091b32f2e2488b474fb2cc56273c12fdce"
 dependencies = [
  "tree-sitter",
  "unpopped",
@@ -413,9 +413,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.69.0"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d317e6d37865341e087c19e3132fed5c3eec52ac3fd67c39d2325bcd0a027c8c"
+checksum = "b9ee957768c9f2b08037963023afc09eedce3cd83cbf90b25556298459ccf650"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -423,9 +423,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.69.0"
+version = "0.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98fa0456c4b1aadca18dd7711f68617a720e3fea328e626984eb5214d457fdee"
+checksum = "10d05e44881e50afd84a67438f360d24bf203d3cfc380781bf790fd5f2dbd37e"
 dependencies = [
  "float8",
  "half",
