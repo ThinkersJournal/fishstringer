@@ -18,7 +18,7 @@ fn tid() -> ScalarExpr {
 }
 
 fn cu(v: i64) -> ScalarExpr {
-    ScalarExpr::ConstInt(v, ElementKind::U32)
+    ScalarExpr::ConstInt(v.into(), ElementKind::U32)
 }
 
 fn buf(b: u32, i: ScalarExpr) -> Place {
