@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.20.0 — BREAKING: take `unpopped` 0.70.2 and `kiss-vulkan-vocab` 0.39.0; decline pointer locals, `SetPtr` and `Place::Ptr` by name
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` are now 0.70.2 (0.70.0 is breaking upstream), and `kiss-vulkan-vocab` is 0.39.0. The vocabulary stays 7. `lower_kernel` declines a pointer local, a `Stmt::SetPtr` and a `Place::Ptr` as typed gaps (test `pointer_decline_by_name.rs`). Verified: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` (and the emitter with `--features convert`) and `cargo fmt --check` pass. Not device-run.
+
 ## 0.19.0 — **BREAKING**: take `unpopped` 0.69.0 (breaking upstream); `lower_kernel` lowers `Abs` of an `F32`
 
 `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` are now 0.69.0, and `kiss-vulkan-vocab` is 0.38.2. `unpopped` types are in this project's public API, so a consumer moves to the same `unpopped` version.
