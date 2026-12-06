@@ -69,15 +69,15 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "fishstringer"
-version = "0.21.0"
+version = "0.21.1"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.21.0"
+version = "0.21.1"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "fishstringer-slang-parse",
  "kiss-vulkan-vocab",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",

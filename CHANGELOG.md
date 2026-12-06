@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.21.1 — take unpopped 0.75.6
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` move from 0.75.0 to 0.75.6. No FishStringer source change. Verified with `cargo test --workspace --all-features`, clippy with `-D warnings` and `cargo fmt --check` on Windows; no device run.
+
 ## 0.21.0 — breaking
 
 Take `unpopped` 0.75.0 and `kiss-vulkan-vocab` 0.40.0
