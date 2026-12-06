@@ -130,6 +130,7 @@ fn expr_ty(kernel: &KernelFn, e: &ScalarExpr) -> Option<ElementKind> {
         ScalarExpr::Cast(_, spec) => Some(spec.to),
         ScalarExpr::Add(a, _) | ScalarExpr::Sub(a, _) | ScalarExpr::Mul(a, _) => expr_ty(kernel, a),
         ScalarExpr::Unary(UnaryOp::Abs, a) => expr_ty(kernel, a),
+        ScalarExpr::Binary(BinaryOp::Min | BinaryOp::Max, a, _) => expr_ty(kernel, a),
         _ => None,
     }
 }
@@ -286,6 +287,20 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         ScalarExpr::Add(a, b) => arith(a, "+", b),
         ScalarExpr::Sub(a, b) => arith(a, "-", b),
         ScalarExpr::Mul(a, b) => arith(a, "*", b),
+        // Integer Min/Max are exact (`min`/`max` of two I32 or two U32); a float one declines by name: the NaN rule of the
+        // HLSL intrinsic is unmeasured (the same reason as a float Reduce Max/Min).
+        ScalarExpr::Binary(op @ (BinaryOp::Min | BinaryOp::Max), a, b) => {
+            let int32 = |t| matches!(t, Some(ElementKind::I32 | ElementKind::U32));
+            let (ta, tb) = (expr_ty(kernel, a), expr_ty(kernel, b));
+            if !(int32(ta) && ta == tb) {
+                return Err(no(
+                    kernel,
+                    &format!("a {op:?} of these operands (only I32/U32 of one type lowers)"),
+                ));
+            }
+            let f = if *op == BinaryOp::Min { "min" } else { "max" };
+            Ok(format!("{f}({}, {})", spell(kernel, a)?, spell(kernel, b)?))
+        }
         ScalarExpr::Binary(op, a, b) => match cmp_op(*op) {
             Some(c) => bin(a, c, b),
             None => Err(no(kernel, "this expression")),
