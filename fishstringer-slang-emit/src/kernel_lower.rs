@@ -312,6 +312,12 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         // Named, so a decline says which op: the unpopped 0.61 integer bit ops (Popc/Clz/Brev) are not lowered yet
         // (HLSL `countbits`/`firstbithigh`/`reversebits` exist; `firstbithigh(0)` is -1, not the IR's `Clz(0) == w`).
         ScalarExpr::Unary(op, _) => Err(no(kernel, &format!("the unary op {op:?}"))),
+        // Select is float-only in unpopped; its cond promotion (f16/bf16 cond to f32, arms picked as raw bits) and the cond's
+        // truthiness for NaN are not measured on a device, so it declines by name rather than lowering to `?:`.
+        ScalarExpr::Select(..) => Err(no(
+            kernel,
+            "Select (cond promotion and NaN cond unmeasured on a device)",
+        )),
         // No `Qualified` operation is lowered (unpopped 0.68.0 added `QualOp::Cos`); a decline never lowers the bare op.
         ScalarExpr::Qualified(x, _) => Err(no(
             kernel,

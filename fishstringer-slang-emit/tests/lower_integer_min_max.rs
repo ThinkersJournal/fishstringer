@@ -72,3 +72,19 @@ fn float_min_decline_by_name() {
     ));
     assert!(d.contains("Min"), "{d}");
 }
+
+#[test]
+fn select_declines_by_name() {
+    let c = bin(
+        BinaryOp::CmpLt,
+        ScalarExpr::Const(1.0),
+        ScalarExpr::Const(2.0),
+    );
+    let sel = ScalarExpr::Select(
+        Box::new(c),
+        Box::new(ScalarExpr::Const(1.0)),
+        Box::new(ScalarExpr::Const(0.0)),
+    );
+    let d = decline(&store_of(ElementKind::F32, sel));
+    assert!(d.contains("Select"), "{d}");
+}
