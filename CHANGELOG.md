@@ -4,6 +4,12 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.21.2 — `lower_kernel` lowers integer `Binary(Min|Max)`
+
+A `Select` declines by name (float-only upstream; cond promotion and NaN cond unmeasured). `Binary(Min)` and `Binary(Max)` of two `I32` or two `U32` operands lower to `min(a, b)` / `max(a, b)` (exact, no NaN case). A float Min/Max declines by name (the NaN rule of the intrinsic is unmeasured). Found by unpopped (`min(tid, 3)` index). Verified by spelling and decline tests only; not device-run.
+
+— lane: fishstringer
+
 ## 0.21.1 — take unpopped 0.75.6
 
 `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` move from 0.75.0 to 0.75.6. No FishStringer source change. Verified with `cargo test --workspace --all-features`, clippy with `-D warnings` and `cargo fmt --check` on Windows; no device run.
