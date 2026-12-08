@@ -138,8 +138,8 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::ProxyFence { .. } => Some(
             "ProxyFence statement: Vulkan compute has a single memory proxy and no async-proxy operation to order".into(),
         ),
-        Stmt::Wgmma { .. } | Stmt::WgmmaCommit => Some(
-            "Wgmma statement (Wgmma/WgmmaCommit): NVIDIA warpgroup matrix multiply, no Vulkan spelling".into(),
+        Stmt::Wgmma { .. } | Stmt::WgmmaCommit | Stmt::WgmmaFence => Some(
+            "Wgmma statement (Wgmma/WgmmaCommit/WgmmaFence): NVIDIA warpgroup matrix multiply, no Vulkan spelling".into(),
         ),
         Stmt::Tcgen05Mma { .. }
         | Stmt::Tcgen05Ld { .. }

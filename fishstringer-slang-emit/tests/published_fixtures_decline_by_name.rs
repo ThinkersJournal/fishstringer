@@ -61,6 +61,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("ProxyFence", Gap),
     ("Wgmma", Gap),
     ("WgmmaCommit", Gap),
+    ("WgmmaFence", Gap),
     ("WgmmaWait", Gap),
     ("Tcgen05Mma", Gap),
     ("Tcgen05Commit", Gap),

@@ -479,3 +479,25 @@ fn an_extern_with_a_slang_asm_body_becomes_a_spirv_asm_function_and_compiles() {
         assert!(d.contains("no Slang body for extern `fadd`"), "{d}");
     }
 }
+
+#[test]
+fn an_extern_pure_value_is_a_named_decline() {
+    let decl = ExternDecl::new("fast_mad", vec![F, F], vec![F], Effects::pure()).with_reference(1);
+    let m = Module::new(vec![
+        entry(vec![
+            Stmt::Let {
+                local: 0,
+                init: ScalarExpr::ExternPure {
+                    decl: 0,
+                    ty: F,
+                    args: vec![ScalarExpr::Const(2.0), ScalarExpr::Const(3.0)],
+                },
+            },
+            store_local0(),
+        ]),
+        helper(),
+    ])
+    .with_externs(vec![decl]);
+    let d = decline(&m);
+    assert!(d.contains("ExternPure"), "{d}");
+}
