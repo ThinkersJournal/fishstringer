@@ -518,11 +518,14 @@ fn u8c_statements_and_byte_places_decline_by_name() {
                 a_layout: OperandLayout::RowMajor,
                 b_layout: OperandLayout::RowMajor,
                 a_regs: None,
+                b_ty: None,
+                satfinite: false,
             },
             "Wgmma statement",
             true,
         ),
         (Stmt::WgmmaCommit, "Wgmma statement", true),
+        (Stmt::WgmmaFence, "Wgmma statement", true),
         (
             Stmt::Tcgen05Mma {
                 n: 8,
@@ -540,6 +543,7 @@ fn u8c_statements_and_byte_places_decline_by_name() {
                 b_ty: None,
                 negate_a: false,
                 negate_b: false,
+                disable_output_lane: [0; 4],
             },
             "tensor-memory allocation",
             true,

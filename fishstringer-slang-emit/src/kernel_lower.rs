@@ -326,6 +326,11 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
                 |(op, _)| format!("the qualified op {op:?}"),
             ),
         )),
+        // unpopped 0.77.0: the checker hoists it into an `ExternCall` for itself only; this lowering does not.
+        ScalarExpr::ExternPure { .. } => Err(no(
+            kernel,
+            "ExternPure (a pure extern call used as a value) is not lowered yet",
+        )),
         _ => Err(no(kernel, "this expression")),
     }
 }
@@ -984,7 +989,7 @@ fn stmts(
                     "the ProxyFence statement (U8c, unpopped 0.57.0): Vulkan compute has a single memory proxy and no async-proxy operation to order",
                 ));
             }
-            Stmt::Wgmma { .. } | Stmt::WgmmaCommit => {
+            Stmt::Wgmma { .. } | Stmt::WgmmaCommit | Stmt::WgmmaFence => {
                 return Err(no(
                     kernel,
                     "a Wgmma statement (U8c, unpopped 0.57.0): NVIDIA warpgroup matrix multiply, no Vulkan spelling",
