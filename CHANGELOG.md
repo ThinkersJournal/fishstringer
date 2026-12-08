@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.22.1 — device-run record for the launch cases (docs)
+
+Records in `docs/SLANG_EMISSION_COVERAGE.md` that the `unpopped-harness` launch cases the emitter accepts, and integer `Binary(Min)`/`Binary(Max)`, agreed with the oracle on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop at 95c9e7f. Moves ROADMAP rows 17 and 20 to Done. Moves row 13 to Done: vulkane#227 matched the 17 `n_sg` kernels at subgroup size 8 on Lavapipe (fishstringer#14, closed). Docs only.
+
 ## 0.22.0 — **BREAKING**: take unpopped 0.75.9 and kiss-vulkan-vocab 0.42.0
 
 Raises the `unpopped`, `unpopped-vocab`, `unpopped-cpu-c` and `unpopped-convert` pins from 0.75.6 to 0.75.9 and `kiss-vulkan-vocab` from 0.40.0 to 0.42.0 (the vocab line vulkane 0.42.0 is published against), as pm-kernels asked after the vulkane 0.42.0 publish. No source change was needed. `cargo test --workspace` at this head: exit 0, 43 test-result lines, none with a failure. No device run here.

@@ -35,6 +35,8 @@ the row's test is the proof, not this table.
 
 **E3 re-scoped 2026-11-14 (PM, after reading `unpopped-harness` 0.0.17):** the harness is Track 1 only: an exhaustive unary-f32 compare of a cpu-c reference against a candidate from the **plan** path (`generate`/`lower`) run on Vulkan through vulkane (`compare_unary_f32_vulkan`, with `slang_to_spirv`, `vulkan_devices`, `device_stamp`). E3 as first written (oracle `run_launch` / CpuC / device per construct, on `lower_kernel` kernels, with views and launch shapes) is **not provided**. What E3 is today: the 0.0.17 unary-f32 compare, run from a **separate test crate** (never a dev-dependency of the emit crate: it depends on published `fishstringer-slang-emit`, so that would put two emit copies in one build). The launch-kernel, buffer-view and launch-shape cases are a request to the Unpopped lane (ROADMAP row 20).
 
+**E3 launch cases, measured 2026-12-07** (supersedes "not provided" above): `unpopped-harness` 0.0.20 `tests/launch_vulkan.rs`, pointed at this repo at 95c9e7f (0.22.0), unpopped 0.75.9, `slangc` 2026.8, on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop (driver 621.47): every case the emitter accepts agreed with the oracle on both; `div_f32` declined on both, as intended. This run did not exercise the CpuC leg. A local test, not committed to the harness, ran `Binary(Min)` and `Binary(Max)` of `I32` and `U32` over 8 pairs including the sign boundary: all four agreed with the oracle on both devices.
+
 ## 3. One row per construct family
 
 Sizes: S = under a day, M = a few days, L = a week or more. "Gap" = Slang cannot express it; the decline is the deliverable.
