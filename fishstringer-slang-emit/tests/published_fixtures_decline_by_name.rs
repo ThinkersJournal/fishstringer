@@ -83,6 +83,15 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("ExternCall", NotYet),
     ("LaunchGrid", Gap),
     ("SetPtr", Gap),
+    ("LetGroup", NotYet),
+    ("AssignGroup", NotYet),
+    ("StoreAggregate", NotYet),
+    ("Trap", NotYet),
+    ("Print", NotYet),
+    ("Sleep", NotYet),
+    ("Sample", NotYet),
+    ("MatVec", NotYet),
+    ("OuterAccumulate", NotYet),
 ];
 
 fn lower(f: &Fixture) -> Result<String, LowerError> {

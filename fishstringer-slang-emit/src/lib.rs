@@ -754,10 +754,11 @@ fn param_count(e: &ScalarExpr) -> usize {
         | ScalarExpr::Bitcast(x, _)
         | ScalarExpr::Qualified(x, _)
         | ScalarExpr::Extract(x, _)
+        | ScalarExpr::Field(x, _)
         | ScalarExpr::BitcastPacked(x, ..) => param_count(x),
-        ScalarExpr::Pack(xs) | ScalarExpr::ExternPure { args: xs, .. } => {
-            xs.iter().map(param_count).max().unwrap_or(0)
-        }
+        ScalarExpr::Pack(xs)
+        | ScalarExpr::Aggregate(xs)
+        | ScalarExpr::ExternPure { args: xs, .. } => xs.iter().map(param_count).max().unwrap_or(0),
         ScalarExpr::Add(a, b)
         | ScalarExpr::Sub(a, b)
         | ScalarExpr::Mul(a, b)

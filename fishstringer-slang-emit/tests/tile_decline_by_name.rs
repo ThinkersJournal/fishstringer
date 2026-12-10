@@ -49,6 +49,7 @@ fn each_tile_statement_declines_by_name() {
     let cases = vec![
         (
             Stmt::TileLoad {
+                transpose: false,
                 d: 0,
                 src: place(),
                 elements_per_row: zi(),
@@ -74,6 +75,7 @@ fn each_tile_statement_declines_by_name() {
         ),
         (
             Stmt::TileStore {
+                transpose: false,
                 a: 3,
                 dst: place(),
                 elements_per_row: zi(),

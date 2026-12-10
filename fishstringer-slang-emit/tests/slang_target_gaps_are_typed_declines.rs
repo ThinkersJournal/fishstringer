@@ -528,6 +528,7 @@ fn u8c_statements_and_byte_places_decline_by_name() {
         (Stmt::WgmmaFence, "Wgmma statement", true),
         (
             Stmt::Tcgen05Mma {
+                block_scale: None,
                 n: 8,
                 ab: ElementKind::F16,
                 acc: ElementKind::F32,
