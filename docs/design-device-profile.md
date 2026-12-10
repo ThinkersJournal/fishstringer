@@ -1,6 +1,6 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
-Status: proposal. Nothing here is built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+Status: proposal; slice 1 waits on an Unpopped limits type (see Answers). Nothing here is built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -61,9 +61,16 @@ Tesla P40, Arc A770 and Radeon VII / MI50 are not measured.
 bytes**. That is over the 610M's 32768 and under the 4070's 49152. This is from the declarations; the kernel was not run
 on either card. Fuel does not route this kernel today (ROADMAP row 21).
 
-## Questions that decide the next step
+## Answers (2026-12-10, relayed by the kernel cluster PM; read, not run)
 
-- **Fuel:** which of these fields can your probe fill, and do you want a decline from the emitter (slice 1), or do you
-  already check limits yourself?
-- **Unpopped:** does choosing `LaunchShape` from a profile belong in your builders? If so, should `DeviceProfile` be your
-  type, so every backend takes the same one?
+- **Fuel** (at `15552ed4e`): wants slice 1's typed decline, since it checks none of these limits itself; slices 2 and 3
+  only with a measurement. It can fill the subgroup range now (through `vulkane`'s size control, absent below Vulkan 1.3).
+  It reads none of the other three fields, and `vulkane` has no safe accessor for them yet (Fuel has asked for getters).
+- **Unpopped** (0.91.0): the limits type should be Unpopped's, so this crate does **not** define `DeviceProfile`. Its
+  builders will not pick a `LaunchShape` from it; the caller passes the shape, and any measured chooser would be a
+  separate function that offers candidates. Its existing `check_launch_limits` and `check_shared_size` over
+  `capability::TargetCapabilities` cover most of slice 1. What is missing for Vulkan: per-axis block limits, the
+  subgroup range, and a constructor that does not ask for CUDA-only fields. Unpopped will add a roadmap row for a
+  neutral limits type and check.
+
+So slice 1 waits for that Unpopped type. The draft struct above records which fields this emitter needs from it.
