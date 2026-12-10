@@ -331,6 +331,9 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
             kernel,
             "ExternPure (a pure extern call used as a value) is not lowered yet",
         )),
+        ScalarExpr::Aggregate(_) | ScalarExpr::Field(..) => {
+            Err(no(kernel, "an aggregate expression (Aggregate/Field)"))
+        }
         _ => Err(no(kernel, "this expression")),
     }
 }
@@ -1037,6 +1040,30 @@ fn stmts(
                 return Err(no(
                     kernel,
                     "a LaunchGrid statement (unpopped 0.67.0): declined by name",
+                ));
+            }
+            Stmt::LetGroup { .. } | Stmt::AssignGroup { .. } | Stmt::StoreAggregate { .. } => {
+                return Err(no(
+                    kernel,
+                    "an aggregate statement (LetGroup/AssignGroup/StoreAggregate, unpopped 0.90.0)",
+                ));
+            }
+            Stmt::Trap => {
+                return Err(no(kernel, "the Trap statement (unpopped 0.81.0)"));
+            }
+            Stmt::Print { .. } => {
+                return Err(no(kernel, "the Print statement (unpopped 0.81.0)"));
+            }
+            Stmt::Sleep { .. } => {
+                return Err(no(kernel, "the Sleep statement (unpopped 0.84.0)"));
+            }
+            Stmt::Sample { .. } => {
+                return Err(no(kernel, "the Sample statement"));
+            }
+            Stmt::MatVec { .. } | Stmt::OuterAccumulate { .. } => {
+                return Err(no(
+                    kernel,
+                    "a matrix-vector statement (MatVec/OuterAccumulate, unpopped 0.82.0)",
                 ));
             }
             Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {
