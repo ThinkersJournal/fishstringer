@@ -204,6 +204,41 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
                 None
             }
         }
+        // New in unpopped 0.104.0.
+        Stmt::MarkedLoad { .. }
+        | Stmt::MarkedStore { .. } => Some(
+            "marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held: US9324175B2, see docs/hlsl-subgroup-consumer-note.md row S4".into(),
+        ),
+        Stmt::AtomicLoad { .. }
+        | Stmt::AtomicStore { .. } => Some(
+            "ordered atomic load/store (AtomicLoad/AtomicStore): declined by name; unpopped marks it NVIDIA only".into(),
+        ),
+        Stmt::ReadCounter { .. }
+        | Stmt::RegisterBudget { .. } => Some(
+            "register statement (ReadCounter/RegisterBudget): declined by name; NVIDIA hardware registers".into(),
+        ),
+        Stmt::StreamKShare { .. }
+        | Stmt::WorkRequest { .. }
+        | Stmt::GridRegisters { .. } => Some(
+            "grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name; unpopped marks it NVIDIA only".into(),
+        ),
+        Stmt::MaskedSync { .. }
+        | Stmt::MaskedCollective { .. } => Some(
+            "masked subgroup statement (MaskedSync/MaskedCollective): declined by name; unpopped marks it NVIDIA only".into(),
+        ),
+        Stmt::MbarExpectTx { .. }
+        | Stmt::MbarTestWait { .. }
+        | Stmt::MbarInitFence
+        | Stmt::MbarCluster { .. }
+        | Stmt::CopyBulkMulticast { .. }
+        | Stmt::Tcgen05CommitMulticast { .. } => Some(
+            "mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md".into(),
+        ),
+        Stmt::CopyBulkStore { .. }
+        | Stmt::BulkCommit
+        | Stmt::BulkWait { .. } => Some(
+            "bulk store statement (CopyBulkStore/BulkCommit/BulkWait): declined by name; an asynchronous bulk copy with no Vulkan spelling".into(),
+        ),
         Stmt::If { then, els, .. } => block_gap(then, hlsl).or_else(|| block_gap(els, hlsl)),
         Stmt::For { body, .. } | Stmt::While { body, .. } => block_gap(body, hlsl),
         _ => None,

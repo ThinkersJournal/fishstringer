@@ -1068,6 +1068,60 @@ fn stmts(
                     "a matrix-vector statement (MatVec/OuterAccumulate, unpopped 0.82.0)",
                 ));
             }
+            // New in unpopped 0.104.0. Defence in depth: `gaps.rs` declines these first.
+            Stmt::MarkedLoad { .. } | Stmt::MarkedStore { .. } => {
+                return Err(no(
+                    kernel,
+                    "a marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held: US9324175B2, see docs/hlsl-subgroup-consumer-note.md row S4",
+                ));
+            }
+            Stmt::AtomicLoad { .. } | Stmt::AtomicStore { .. } => {
+                return Err(no(
+                    kernel,
+                    "a ordered atomic load/store (AtomicLoad/AtomicStore): declined by name; unpopped marks it NVIDIA only",
+                ));
+            }
+            Stmt::ReadCounter { .. } | Stmt::RegisterBudget { .. } => {
+                return Err(no(
+                    kernel,
+                    "a register statement (ReadCounter/RegisterBudget): declined by name; NVIDIA hardware registers",
+                ));
+            }
+            Stmt::StreamKShare { .. } | Stmt::WorkRequest { .. } | Stmt::GridRegisters { .. } => {
+                return Err(no(
+                    kernel,
+                    "a grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name; unpopped marks it NVIDIA only",
+                ));
+            }
+            Stmt::MaskedSync { .. } | Stmt::MaskedCollective { .. } => {
+                return Err(no(
+                    kernel,
+                    "a masked subgroup statement (MaskedSync/MaskedCollective): declined by name; unpopped marks it NVIDIA only",
+                ));
+            }
+            Stmt::MbarExpectTx { .. }
+            | Stmt::MbarTestWait { .. }
+            | Stmt::MbarInitFence
+            | Stmt::MbarCluster { .. }
+            | Stmt::CopyBulkMulticast { .. }
+            | Stmt::Tcgen05CommitMulticast { .. } => {
+                return Err(no(
+                    kernel,
+                    "a mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md",
+                ));
+            }
+            Stmt::CopyBulkStore { .. } | Stmt::BulkCommit | Stmt::BulkWait { .. } => {
+                return Err(no(
+                    kernel,
+                    "a bulk store statement (CopyBulkStore/BulkCommit/BulkWait): declined by name; an asynchronous bulk copy with no Vulkan spelling",
+                ));
+            }
+            Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => {
+                return Err(no(
+                    kernel,
+                    "a bindless statement (BindlessLoad/BindlessStore, unpopped 0.104.0)",
+                ));
+            }
             Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {
                 return Err(no(
                     kernel,
