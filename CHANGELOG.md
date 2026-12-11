@@ -4,6 +4,15 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.24.1 — design note for the device profile (docs)
+
+`docs/design-device-profile.md` (ROADMAP row 22): what a device profile can and cannot tune in the Slang emitter, a
+three-slice proposal starting with a fit check, limits read from two Vulkan devices, and the finding that
+`flash_attention.slang` declares 33920 bytes of shared memory, over the Radeon 610M's 32768. The note is documentation only.
+
+Also takes `unpopped` 0.91.2 (with `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c`). No source or shipped
+`.spv` changes; the declared minimum Rust versions are unchanged.
+
 ## 0.24.0 — **BREAKING**: take unpopped 0.91.0 and kiss-vulkan-vocab 0.44.0
 
 `fishstringer-slang-emit` and `fishstringer-slang-parse` now require `unpopped` 0.91.0 (was 0.80.0), and
