@@ -78,10 +78,13 @@ use unpopped::backend::{
     Backend, CallerCaps, Decline, DeclinedOp, DtypeSupport, GeneratedKernel, LowerError, Lowering,
     Spelling, const_lit, lower_dag, lower_dag_multi,
 };
+use unpopped::capability::DeviceLimits;
 use unpopped::cfamily::{assert_no_int_div_or_const, dtype_tag};
 use unpopped::ir::{BinaryOp, ExprDag, ScalarExpr, UnaryOp};
 use unpopped::kernel::{BufferRole, KernelFn, Param};
-use unpopped::kernel_interface::{Binding, KernelInterface, ParamsBlock, ParamsBlockField};
+use unpopped::kernel_interface::{
+    Binding, DeviceLimitError, KernelInterface, ParamsBlock, ParamsBlockField, check_device_limits,
+};
 use unpopped::plan::{KernelPlan, Schedule};
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -396,6 +399,53 @@ impl Slang {
             });
         }
         kernel_lower::lower(kernel, kernel_lower::Mode::HlslPlain)
+    }
+
+    /// [`Backend::lower_kernel`], then refuse a kernel that does not fit `device`: a block axis, the threads per block, a
+    /// required subgroup size range or the `Shared` memory ([`check_device_limits`], with `dynamic_counts` as it takes
+    /// them). The text of a kernel that fits is exactly `lower_kernel`'s; nothing is tuned to the device.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceLowerError::Lower`] when `lower_kernel` declines, otherwise [`DeviceLowerError::DoesNotFit`].
+    pub fn lower_kernel_for_device(
+        &self,
+        kernel: &KernelFn,
+        dynamic_counts: &[u64],
+        device: &DeviceLimits,
+    ) -> Result<GeneratedKernel, DeviceLowerError> {
+        let generated = self.lower_kernel(kernel).map_err(DeviceLowerError::Lower)?;
+        check_device_limits(kernel, dynamic_counts, device)
+            .map_err(DeviceLowerError::DoesNotFit)?;
+        Ok(generated)
+    }
+}
+
+/// Why [`Slang::lower_kernel_for_device`] returned no kernel.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum DeviceLowerError {
+    /// This emitter does not lower the kernel, whatever the device.
+    Lower(LowerError),
+    /// The kernel lowers, but one block of it does not fit the device.
+    DoesNotFit(DeviceLimitError),
+}
+
+impl std::fmt::Display for DeviceLowerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Lower(e) => e.fmt(f),
+            Self::DoesNotFit(e) => write!(f, "slang: the kernel does not fit the device: {e:?}"),
+        }
+    }
+}
+
+impl std::error::Error for DeviceLowerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Lower(e) => Some(e),
+            Self::DoesNotFit(_) => None,
+        }
     }
 }
 

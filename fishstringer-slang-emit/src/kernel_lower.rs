@@ -1003,6 +1003,8 @@ fn stmts(
             // Wgmma/WgmmaCommit/ProxyFence (declined in `gaps.rs`), so those arms are kept only so that a new variant
             // still breaks this match at compile time. `u8c_decline_sites_are_reached` pins which site fires.
             Stmt::Tcgen05Mma { .. }
+            | Stmt::Tcgen05MmaPair { .. }
+            | Stmt::Tcgen05Cp { .. }
             | Stmt::Tcgen05Ld { .. }
             | Stmt::Tcgen05Alloc { .. }
             | Stmt::Tcgen05Dealloc { .. }

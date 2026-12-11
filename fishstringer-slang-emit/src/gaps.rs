@@ -141,6 +141,9 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::Wgmma { .. } | Stmt::WgmmaCommit | Stmt::WgmmaFence => Some(
             "Wgmma statement (Wgmma/WgmmaCommit/WgmmaFence): NVIDIA warpgroup matrix multiply, no Vulkan spelling".into(),
         ),
+        Stmt::Tcgen05MmaPair { .. } | Stmt::Tcgen05Cp { .. } => Some(
+            "Tcgen05 statement (Tcgen05MmaPair/Tcgen05Cp): NVIDIA tensor memory, no Vulkan spelling".into(),
+        ),
         Stmt::Tcgen05Mma { .. }
         | Stmt::Tcgen05Ld { .. }
         | Stmt::Tcgen05Alloc { .. }
