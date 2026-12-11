@@ -1,6 +1,7 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
-Status: proposal; slice 1 waits on an Unpopped limits type (see Answers). Nothing here is built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
+(0.94.0); slices 2 and 3 are not built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -73,4 +74,5 @@ on either card. Fuel does not route this kernel today (ROADMAP row 21).
   subgroup range, and a constructor that does not ask for CUDA-only fields. Unpopped will add a roadmap row for a
   neutral limits type and check.
 
-So slice 1 waits for that Unpopped type. The draft struct above records which fields this emitter needs from it.
+Unpopped has since published that type (`capability::DeviceLimits`) and check (`kernel_interface::check_device_limits`),
+and slice 1 uses them. The draft struct above was not built.
