@@ -69,15 +69,15 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fishstringer"
-version = "0.27.1"
+version = "0.28.0"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.27.1"
+version = "0.28.0"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "fishstringer-slang-parse",
  "kiss-vulkan-vocab",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",
@@ -390,9 +390,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unpopped"
-version = "0.115.1"
+version = "0.116.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abbe0dc5f82892dbe62e6609eab6dadae3356e782367f2f67bcd0cf385e0eaa2"
+checksum = "a0611bd66aebc9db4732d7769671e923d089fe73a24bf6e8b625b631e911a8aa"
 dependencies = [
  "libm",
  "serde",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-convert"
-version = "0.115.1"
+version = "0.116.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c218a1e20f439c9d044db43c6906c7b4845676d2ea1ef1c4209e327c18c7a7e6"
+checksum = "b6d915fb05d257e1b0b7733c19620f58ebd9ce4db32d5e650dec2ab6a8100c3e"
 dependencies = [
  "tree-sitter",
  "unpopped",
@@ -413,9 +413,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.115.1"
+version = "0.116.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6539849a2587dd037618aa69f29a21dc47ef06e84d6ef5a3ab0b881810cd0c7c"
+checksum = "897cd88c664d4d1878e537fcb3d0373acb543cc5cc29a49128ce8b5c005f4c47"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -423,9 +423,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.115.1"
+version = "0.116.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b44ad50ad04cfd4ace6da54730b33b1fa72c3cf6c6b80e989ef52a5edc66e91b"
+checksum = "2f081fb2f3f8e955cd26f570d214c1fa45be222660c641eacd5b2f88f4cffc35"
 dependencies = [
  "float8",
  "half",

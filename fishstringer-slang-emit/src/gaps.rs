@@ -4,7 +4,7 @@
 //! Peer/cluster *places* and `devices > 1` are not scanned yet: they need Unpopped variants crates.io lacks.
 
 use unpopped::exec::{Extent, MemorySpace, Scope};
-use unpopped::kernel::{Block, CollectiveKind, KernelFn, Place, Stmt, VoteKind};
+use unpopped::kernel::{Block, CollectiveKind, KernelFn, ParamKind, Place, Stmt, VoteKind};
 
 /// Every gap decline's reason starts with this, so a consumer can tell "outside the target" from "not taught yet".
 pub const GAP_PREFIX: &str = "slang target gap: ";
@@ -32,6 +32,16 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
                 a.name
             ));
         }
+    }
+    if let Some(p) = kernel
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, ParamKind::PtrArray { .. }))
+    {
+        return Some(format!(
+            "pointer array parameter `{}` (`ParamKind::PtrArray`, unpopped 0.116.0): declined by name",
+            p.name
+        ));
     }
     if let Some(i) = kernel.locals.iter().position(|d| d.pointer.is_some()) {
         return Some(format!(
@@ -154,8 +164,8 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         // unpopped 0.62.0 tile statements: declined by name. Board 519 B text, verbatim: "lifted by CireSnave 2026-11-26
         // (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and
         // medium claims remain NEEDS MORE as read". No transpose and no saturating variant (US12405770B2 hold).
-        Stmt::TileLoad { .. } | Stmt::TileMma { .. } | Stmt::TileFill { .. } | Stmt::TileStore { .. } => Some(
-            "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0): declined by name; lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read".into(),
+        Stmt::TileLoad { .. } | Stmt::TileMma { .. } | Stmt::TileFill { .. } | Stmt::TileStore { .. } | Stmt::TileConvert { .. } => Some(
+            "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0; TileConvert, 0.116.0): declined by name; lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read".into(),
         ),
         // unpopped 0.67.0: declined by name on every non-CUDA target (see the note on the statement in unpopped).
         Stmt::LaunchGrid { .. } => Some(

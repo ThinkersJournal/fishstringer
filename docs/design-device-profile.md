@@ -1,7 +1,8 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has one kernel, `matmul_tile8.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has five kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang`,
+`qmatvec_q8_0_word.slang` and `qmatvec_q6_k_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -89,6 +90,81 @@ Median time of the 8x8 variant relative to `matmul.slang` (first run / second ru
 The 32x32 variant was 1.7 to 2.3 times slower from 512 up on both cards and is not shipped. So the 8x8 shape is shipped
 beside the old one as `matmul_tile8.slang`, for the caller to choose; `matmul.slang` is unchanged because it is the
 faster one on the RTX 4070 at 512 and below. Non-square shapes and other cards are not measured.
+
+## Q4_0 loads, measured (2026-12-12)
+
+`qmatvec_q4_0.slang` and `matmul_q4_0_tiled.slang` load each element's scale, quant byte and `A` value separately.
+`qmatvec_q4_0_word.slang` and `matmul_q4_0_tiled_word.slang` have each thread take a group of 4 quant bytes
+(8 elements) as one word and the matching elements of `A` as two `float4`, with the same threads and dispatch counts.
+The `compile.sh` builds, same method as above, random blocks, each output checked against a double-precision reference
+on the CPU: the error over the sum of the terms' magnitudes was at most 1e-7 for old and new alike.
+
+Median time of the new kernel relative to the old one (first run / second run; below 1 is faster; `-` not measured):
+
+| M x N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 1 x 4096 x 32 | 0.90 / 0.89 | 1.22 / 1.11 |
+| 1 x 4096 x 128 | 0.94 / 0.94 | 1.09 / 0.98 |
+| 1 x 4096 x 512 | 0.60 / 0.60 | 0.60 / 0.63 |
+| 1 x 4096 x 1024 | 0.40 / 0.38 | 0.35 / 0.52 |
+| 1 x 4096 x 2048 | 0.31 / 0.29 | 0.33 / 0.54 |
+| 1 x 4096 x 4096 | 0.27 / 0.26 | 0.30 / 0.44 |
+| 1 x 4096 x 8192 | 0.25 / 0.26 | 0.31 / 0.39 |
+| 1 x 32000 x 4096 | 0.30 / 0.36 | 0.27 / 0.32 |
+| 2 x 4096 x 2048 | 0.42 / 0.43 | 0.44 / 0.44 |
+| 8 x 4096 x 512 | 0.97 / 0.97 | 0.78 / 0.79 |
+| 8 x 4096 x 4096 | 0.64 / 0.64 | 0.44 / 0.46 |
+| 64 x 4096 x 1024 | 0.87 / 0.59 | 0.51 / 0.50 |
+| 64 x 4096 x 4096 | 0.56 / 0.61 | - |
+| 129 x 1025 x 2048 | 0.63 / 0.63 | - |
+| 3 x 5 x 32 | 1.11 / 1.10 | - |
+
+The `M = 1` rows are the gemv pair, the others the tiled pair. The 610M's second gemv run was noisy (a shared machine).
+Two earlier shapes of the gemv are not shipped: one 32-element block per thread was about 2 times slower on the RTX
+4070, and the word loads with scalar `A` loads made the tiled kernel about 2 times slower there from `M = 8`. Other
+cards are not measured.
+
+## Q8_0 loads, measured (2026-12-12)
+
+`qmatvec_q8_0_word.slang` is to `qmatvec_q8_0.slang` what the Q4_0 word kernel is to its old one: each thread takes 8
+quant bytes (8 elements) as two words and the matching elements of `A` as two `float4`. Same method as the Q4_0 section;
+the error over the sum of the terms' magnitudes was at most 8.3e-8 for old and new alike. `M = 1`.
+
+Median time of the new kernel relative to the old one (first run / second run; below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 4096 x 32 | 0.88 / 0.88 | 1.16 / 1.12 |
+| 4096 x 128 | 0.88 / 0.88 | 1.11 / 1.10 |
+| 4096 x 512 | 0.74 / 0.75 | 0.57 / 0.55 |
+| 4096 x 1024 | 0.50 / 0.50 | 0.46 / 0.41 |
+| 4096 x 2048 | 0.39 / 0.39 | 0.49 / 0.36 |
+| 4096 x 4096 | 0.33 / 0.33 | 0.48 / 0.42 |
+| 4096 x 8192 | 0.76 / 0.75 | 0.48 / 0.43 |
+| 32000 x 4096 | 0.56 / 0.52 | 0.38 / 0.38 |
+
+Other cards and `M > 1` are not measured.
+
+## Q6_K loads, measured (2026-12-12)
+
+`qmatvec_q6_k.slang` loads five bytes and one `A` value per element. In `qmatvec_q6_k_word.slang` a thread takes the 16
+elements that share one word of `qh` bytes, loads quants and scales as words and `A` as four `float4`, and applies the
+block's `d` once. Same method as the Q4_0 section, with random block bytes; the error over the sum of the terms'
+magnitudes was at most 4.3e-8 for old and new alike. `M = 1`.
+
+Median time of the new kernel relative to the old one (first run / second run; below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 4096 x 256 | 0.62 / 0.63 | 1.05 / 1.05 |
+| 4096 x 512 | 0.38 / 0.39 | 0.84 / 0.82 |
+| 4096 x 1024 | 0.26 / 0.26 | 0.58 / 0.55 |
+| 4096 x 2048 | 0.22 / 0.22 | 0.31 / 0.30 |
+| 4096 x 4096 | 0.20 / 0.20 | 0.35 / 0.27 |
+| 4096 x 8192 | 0.19 / 0.19 | 0.28 / 0.26 |
+| 32000 x 4096 | 0.23 / 0.24 | 0.27 / 0.27 |
+
+The RTX 4070's 32000 row had a wide spread in both runs. Other cards are not measured.
 
 ## Limits read from two cards
 
