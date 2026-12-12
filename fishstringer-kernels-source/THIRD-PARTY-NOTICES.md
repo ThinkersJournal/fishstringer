@@ -39,6 +39,8 @@ files at the import commit):
   adapted, based on, URLs) over them found nothing; they are Fuel-authored and carry
   `SPDX-License-Identifier: MIT OR Apache-2.0`. The line-overlap measurement has not been re-run on them or on
   the 26 files Fuel changed since the copy.
+- `kernels/qmatvec_q4_0_word.slang` is `qmatvec_q4_0.slang` with another K loop, written here; it reads the same
+  Q4_0 block layout. The line-overlap method above was not run on it.
 - **Format only, not code:** `kernels/dequant_q4_0.slang`, `dequant_q8_0.slang`, `quantize_q8_0.slang` implement
   the GGML Q4_0 / Q8_0 block layouts, which are a data format. They name GGML in their comments; 0 verbatim lines.
   Listed so a reader sees they were checked, not because code was found.

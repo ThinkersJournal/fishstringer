@@ -1,7 +1,7 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has one kernel, `matmul_tile8.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has two kernels, `matmul_tile8.slang` and `qmatvec_q4_0_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -89,6 +89,29 @@ Median time of the 8x8 variant relative to `matmul.slang` (first run / second ru
 The 32x32 variant was 1.7 to 2.3 times slower from 512 up on both cards and is not shipped. So the 8x8 shape is shipped
 beside the old one as `matmul_tile8.slang`, for the caller to choose; `matmul.slang` is unchanged because it is the
 faster one on the RTX 4070 at 512 and below. Non-square shapes and other cards are not measured.
+
+## Q4_0 gemv loads, measured (2026-12-12)
+
+`qmatvec_q4_0.slang` loads each element's scale and quant byte separately. `qmatvec_q4_0_word.slang` has each thread
+take a group of 4 quant bytes (8 elements), with the same 128 threads and dispatch count. Same method as above,
+random blocks, both kernels checked against a double-precision reference on the CPU: the error over the sum of the
+terms' magnitudes was at most 5e-8 for both.
+
+Median time relative to `qmatvec_q4_0.slang` (first run / second run; below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 4096 x 512 | 0.85 / 0.84 | 0.57 / 0.58 |
+| 4096 x 1024 | 0.66 / 0.66 | 0.40 / 0.34 |
+| 4096 x 2048 | 0.62 / 0.61 | 0.32 / 0.31 |
+| 4096 x 4096 | 0.59 / 0.59 | 0.31 / 0.30 |
+| 4096 x 8192 | 0.57 / 0.57 | 0.33 / 0.33 |
+| 32000 x 4096 | 0.56 / 0.56 | 0.30 / 0.30 |
+
+These builds used `slangc -target spirv`. A later rerun of the `compile.sh` builds agreed on the RTX 4070; the 610M
+times in that rerun were noisy on a shared machine (0.29 to 0.93 at these shapes, never slower). At K = 96 and below
+the two kernels take about the same time. A third variant, one whole 32-element block per thread, was about 2 times
+slower on the RTX 4070 and is not shipped. Other cards are not measured.
 
 ## Limits read from two cards
 
