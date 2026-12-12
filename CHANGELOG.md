@@ -4,6 +4,15 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.25.1 — elementwise workgroup width chosen by the caller
+
+- Adds `Slang::lower_spirv_with_width`: `lower_spirv` with `[numthreads(width, 1, 1)]` in place of 256 (ROADMAP row 22,
+  slice 2). The default of every other entry point is unchanged.
+- Measured on two cards: widths 32 and 64 ran a math-heavy body 3 to 4% faster than 256 on a Radeon 610M; a plain add
+  and an RTX 4070 showed no gain of that size. Numbers in `docs/design-device-profile.md`.
+- Verified by `tests/elementwise_width.rs`, which shows that only the `[numthreads]` line changes. The new entry point's
+  output has not been run on a device.
+
 ## 0.25.0 — **BREAKING**: take unpopped 0.106.1 and kiss-vulkan-vocab 0.45.2; add `Slang::lower_kernel_for_device`
 
 `fishstringer-slang-emit` and `fishstringer-slang-parse` now require `unpopped` 0.106.1 (was 0.91.2), with
