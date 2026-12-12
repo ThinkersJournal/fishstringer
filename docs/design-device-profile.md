@@ -1,8 +1,8 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has four kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang` and
-`qmatvec_q8_0_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has five kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang`,
+`qmatvec_q8_0_word.slang` and `qmatvec_q6_k_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -144,6 +144,27 @@ Median time of the new kernel relative to the old one (first run / second run; b
 | 32000 x 4096 | 0.56 / 0.52 | 0.38 / 0.38 |
 
 Other cards and `M > 1` are not measured.
+
+## Q6_K loads, measured (2026-12-12)
+
+`qmatvec_q6_k.slang` loads five bytes and one `A` value per element. In `qmatvec_q6_k_word.slang` a thread takes the 16
+elements that share one word of `qh` bytes, loads quants and scales as words and `A` as four `float4`, and applies the
+block's `d` once. Same method as the Q4_0 section, with random block bytes; the error over the sum of the terms'
+magnitudes was at most 4.3e-8 for old and new alike. `M = 1`.
+
+Median time of the new kernel relative to the old one (first run / second run; below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 4096 x 256 | 0.62 / 0.63 | 1.05 / 1.05 |
+| 4096 x 512 | 0.38 / 0.39 | 0.84 / 0.82 |
+| 4096 x 1024 | 0.26 / 0.26 | 0.58 / 0.55 |
+| 4096 x 2048 | 0.22 / 0.22 | 0.31 / 0.30 |
+| 4096 x 4096 | 0.20 / 0.20 | 0.35 / 0.27 |
+| 4096 x 8192 | 0.19 / 0.19 | 0.28 / 0.26 |
+| 32000 x 4096 | 0.23 / 0.24 | 0.27 / 0.27 |
+
+The RTX 4070's 32000 row had a wide spread in both runs. Other cards are not measured.
 
 ## Limits read from two cards
 

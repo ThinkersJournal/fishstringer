@@ -83,21 +83,22 @@ fn corpus_histogram_matches_the_baseline_from_unpopped() {
         println!("{v:4}  {k}");
     }
 
-    // Population: the 153 Slang kernels (positive control for the enumeration itself): the 147 that
+    // Population: the 154 Slang kernels (positive control for the enumeration itself): the 147 that
     // Unpopped measured plus `qmatvec_q6_k` and `qmatvec_q8_0`, which Fuel added after Vulkane's copy,
-    // and `matmul_tile8`, `qmatvec_q4_0_word`, `matmul_q4_0_tiled_word` and `qmatvec_q8_0_word`, written here.
-    assert_eq!(slang.len(), 153, "the corpus is the 153 .slang kernels");
+    // and `matmul_tile8`, `qmatvec_q4_0_word`, `matmul_q4_0_tiled_word`, `qmatvec_q8_0_word` and `qmatvec_q6_k_word`, written here.
+    assert_eq!(slang.len(), 154, "the corpus is the 154 .slang kernels");
     // Every file is accounted for in exactly one bucket.
-    assert_eq!(hist.values().sum::<usize>(), 153);
+    assert_eq!(hist.values().sum::<usize>(), 154);
     // Baseline measured by Unpopped (docs/slang-corpus-sizing.md, Fuel ded9bed, 2026-09-25) over the
     // first 147: 53 residue, 94 unrecognized, 0 accepted. Re-measured 2026-11-07 here with those two
     // files removed: the same 53 / 94. The two added files are both residue, so 149 gives 55 / 94.
     // `matmul_tile8` is unrecognized, as `matmul` is: 150 gives 55 / 95.
     // `qmatvec_q4_0_word` and `matmul_q4_0_tiled_word` are residue: 152 gives 57 / 95.
     // `qmatvec_q8_0_word` is residue: 153 gives 58 / 95.
+    // `qmatvec_q6_k_word` is residue: 154 gives 59 / 95.
     assert_eq!(
         hist.get("refused: Inexpressible (residue)").copied(),
-        Some(58)
+        Some(59)
     );
     assert_eq!(hist.get("refused: Unrecognized").copied(), Some(95));
     assert!(
