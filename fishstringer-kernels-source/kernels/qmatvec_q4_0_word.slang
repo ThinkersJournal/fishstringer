@@ -3,9 +3,9 @@
 //
 // Same bindings, parameters and dispatch count as qmatvec_q4_0.slang. The
 // difference is the K loop: a thread takes a group of 4 quant bytes (8
-// elements) of one block, loads them as a word, and applies the block's
-// scale once to their sum. Sums are added in another order, so results
-// differ by rounding.
+// elements) of one block, loads them as a word, loads the matching elements
+// of A as two float4, and applies the block's scale once to their sum. Sums
+// are added in another order, so results differ by rounding.
 //
 // Measurements: docs/design-device-profile.md.
 
@@ -16,7 +16,7 @@ struct Params {
     uint _pad;
 };
 
-[[vk::binding(0, 0)]] StructuredBuffer<float>   a_f32;      // [K]
+[[vk::binding(0, 0)]] StructuredBuffer<float4>  a_f32;      // [K], read four at a time
 [[vk::binding(1, 0)]] ByteAddressBuffer         w_q4_0;     // [N, K/32] blocks (raw bytes)
 [[vk::binding(2, 0)]] RWStructuredBuffer<float> c_f32;      // [N]
 [[vk::binding(3, 0)]] ConstantBuffer<Params>    p;
@@ -40,9 +40,7 @@ void main(
 
     float partial = 0.0;
 
-    // One unit is one group of 4 quant bytes: 8 elements. A block starts on
-    // a word or two bytes into one, so a group is either one word or the two
-    // halves of neighbouring words.
+    // One unit is one 4-byte group of quant bytes: 8 elements.
     for (uint unit = tid; unit < p.blocks_per_row * 4u; unit += 128u) {
         uint block_idx = unit / 4u;
         uint group = unit % 4u;
@@ -57,14 +55,16 @@ void main(
             uint2 two = w_q4_0.Load2(at & ~3u);
             packed = (two.x >> 16u) | (two.y << 16u);
         }
-        uint base = block_idx * BLCK_SIZE + group * 4u;
-        float s = 0.0;
+        float4 lo;
+        float4 hi;
         [unroll]
         for (uint i = 0; i < 4; i++) {
             uint byte = (packed >> (i * 8u)) & 0xFFu;
-            s += a_f32[base + i] * float(int(byte & 0x0Fu) - 8);
-            s += a_f32[base + 16u + i] * float(int(byte >> 4u) - 8);
+            lo[i] = float(int(byte & 0x0Fu) - 8);
+            hi[i] = float(int(byte >> 4u) - 8);
         }
+        uint at4 = block_idx * (BLCK_SIZE / 4u) + group; // K is a multiple of 32
+        float s = dot(a_f32[at4], lo) + dot(a_f32[at4 + 4u], hi);
         partial += s * d;
     }
 
