@@ -1025,10 +1025,11 @@ fn stmts(
             Stmt::TileLoad { .. }
             | Stmt::TileMma { .. }
             | Stmt::TileFill { .. }
-            | Stmt::TileStore { .. } => {
+            | Stmt::TileStore { .. }
+            | Stmt::TileConvert { .. } => {
                 return Err(no(
                     kernel,
-                    "a tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0): declined by name",
+                    "a tile statement (TileLoad/TileMma/TileFill/TileStore/TileConvert, unpopped 0.62.0 and 0.116.0): declined by name",
                 ));
             }
             Stmt::WgmmaWait { .. } | Stmt::Tcgen05Commit { .. } => {

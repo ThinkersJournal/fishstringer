@@ -528,3 +528,12 @@ fn an_extern_call_with_a_memory_operand_is_a_named_decline() {
     let d = decline(&m);
     assert!(d.contains("ExternCall with memory operands"), "{d}");
 }
+
+#[test]
+fn a_pointer_array_parameter_is_a_named_decline() {
+    let mut k = entry(vec![]);
+    k.params
+        .push(Param::ptr_array("ptrs", F, BufferRole::Read, 2));
+    let d = decline(&Module::new(vec![k]));
+    assert!(d.contains("pointer array parameter `ptrs`"), "{d}");
+}

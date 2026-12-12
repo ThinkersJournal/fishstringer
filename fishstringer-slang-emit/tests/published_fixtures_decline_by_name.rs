@@ -80,6 +80,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("TileMma", Gap),
     ("TileFill", Gap),
     ("TileStore", Gap),
+    ("TileConvert", Gap),
     ("Call", NotYet),
     ("CallTuple", NotYet),
     ("ExternCall", NotYet),
