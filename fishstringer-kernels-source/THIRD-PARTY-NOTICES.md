@@ -71,6 +71,7 @@ SOFTWARE.
 
 - Origin: https://github.com/milhidaka/webgpu-blas at commit `af28338346fc66766f4bbe37b01d25154eb14f51`
   (HEAD when checked), MIT, Copyright (c) 2019 Masatoshi Hidaka.
+- `kernels/matmul_tile8.slang` is `matmul.slang` at another tile and workgroup size; what follows covers both.
 - `kernels/matmul.slang` says it is "based on webgpu-blas (MIT) optimization pattern". Compared with the
   upstream shaders `src/shader_sgemm_block.ts` and `src/shader_sgemm_generic.ts`: 0 of 31 lines (over 25
   characters) appear in the upstream (control: the same method finds 74 of 74 when a file is compared with

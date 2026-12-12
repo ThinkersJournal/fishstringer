@@ -1,7 +1,7 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 is not built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has one kernel, `matmul_tile8.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -65,6 +65,30 @@ Median time at 16777216 elements, relative to width 256 (first run / second run;
 
 So slice 2 is built as a width the **caller** states, `Slang::lower_spirv_with_width`; the default stays 256. The
 emitter does not pick a width from device limits: one card and one body are not enough to write that rule.
+
+## Matrix multiply shape, measured (2026-12-12)
+
+GPU timestamps around one dispatch of the committed `matmul.slang` and two variants of it that keep 64x64 output per
+workgroup (so the same dispatch counts): 8x8 threads with 8x8 register tiles, and 32x32 threads with 2x2 tiles. Built
+with `slangc` as `compile.sh` does, device-local buffers, square `M = N = K`, shapes interleaved, the whole run made
+twice. The output of all three was bit-identical at every size on both cards, including sizes that are not multiples of
+8 (1, 5, 65, 129, 257, 1001; 3 runs each there, so read those times as rough).
+
+Median time of the 8x8 variant relative to `matmul.slang` (first run / second run; below 1 is faster):
+
+| Size | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 256 | 1.11 / 1.11 | 0.93 / 1.31 (wide spread) |
+| 512 | 1.16 / 1.16 | 0.92 / 0.98 |
+| 640 | 0.87 / 0.87 | 0.92 / 0.90 |
+| 768 | 0.75 / 0.76 | 0.86 / 0.86 |
+| 1024 | 0.64 / 0.63 | 0.89 / 0.89 |
+| 1536 | 0.63 / 0.63 | 0.85 / 0.85 |
+| 2048 | 0.63 / 0.64 | 0.93 / 0.93 |
+
+The 32x32 variant was 1.7 to 2.3 times slower from 512 up on both cards and is not shipped. So the 8x8 shape is shipped
+beside the old one as `matmul_tile8.slang`, for the caller to choose; `matmul.slang` is unchanged because it is the
+faster one on the RTX 4070 at 512 and below. Non-square shapes and other cards are not measured.
 
 ## Limits read from two cards
 

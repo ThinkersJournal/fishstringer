@@ -83,19 +83,21 @@ fn corpus_histogram_matches_the_baseline_from_unpopped() {
         println!("{v:4}  {k}");
     }
 
-    // Population: the 149 Slang kernels (positive control for the enumeration itself): the 147 that
-    // Unpopped measured plus `qmatvec_q6_k` and `qmatvec_q8_0`, which Fuel added after Vulkane's copy.
-    assert_eq!(slang.len(), 149, "the corpus is the 149 .slang kernels");
+    // Population: the 150 Slang kernels (positive control for the enumeration itself): the 147 that
+    // Unpopped measured plus `qmatvec_q6_k` and `qmatvec_q8_0`, which Fuel added after Vulkane's copy,
+    // and `matmul_tile8`, written here.
+    assert_eq!(slang.len(), 150, "the corpus is the 150 .slang kernels");
     // Every file is accounted for in exactly one bucket.
-    assert_eq!(hist.values().sum::<usize>(), 149);
+    assert_eq!(hist.values().sum::<usize>(), 150);
     // Baseline measured by Unpopped (docs/slang-corpus-sizing.md, Fuel ded9bed, 2026-09-25) over the
     // first 147: 53 residue, 94 unrecognized, 0 accepted. Re-measured 2026-11-07 here with those two
     // files removed: the same 53 / 94. The two added files are both residue, so 149 gives 55 / 94.
+    // `matmul_tile8` is unrecognized, as `matmul` is: 150 gives 55 / 95.
     assert_eq!(
         hist.get("refused: Inexpressible (residue)").copied(),
         Some(55)
     );
-    assert_eq!(hist.get("refused: Unrecognized").copied(), Some(94));
+    assert_eq!(hist.get("refused: Unrecognized").copied(), Some(95));
     assert!(
         hist.keys().all(|k| k.starts_with("refused")),
         "0 accepted: {hist:?}"
