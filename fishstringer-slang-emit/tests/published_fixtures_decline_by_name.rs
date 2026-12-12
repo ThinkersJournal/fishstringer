@@ -88,6 +88,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("LetGroup", NotYet),
     ("AssignGroup", NotYet),
     ("StoreAggregate", NotYet),
+    ("LoadGroup", NotYet),
     ("Trap", NotYet),
     ("Print", NotYet),
     ("Sleep", NotYet),
