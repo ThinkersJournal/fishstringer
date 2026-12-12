@@ -4,6 +4,12 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.27.0 — **BREAKING**: takes `unpopped` 0.115.1
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` move from 0.112.0 to 0.115.1. `lower_kernel`
+declines by name what is new: the `LoadGroup` statement, and an `ExternCall` with memory operands. Kernels without
+them lower as before.
+
 ## 0.26.0 — **BREAKING**: take unpopped 0.112.0
 
 Takes `unpopped`, `unpopped-vocab`, `unpopped-cpu-c` and `unpopped-convert` 0.112.0 (was 0.106.1). `lower_kernel` now declines by name the statements 0.112.0 added: `MmaRawDescriptor`, `Tcgen05Shift`, the tensor-map family (`CopyTensor`, `PrefetchTensor`, `CopyTensorStore`, `GatherTensor`, `ScatterTensor`, `TensorMapReplace`, `TensorMapFence`, `TensorMapCopyFence`), `CopyBulkReduce`, `CopyBulkCluster`, `StoreAsyncCluster` and `AsyncCopyArrive`. Emitted output for every accepted kernel is unchanged. Verified: `cargo check --workspace --all-targets`; `fishstringer-slang-emit` lib tests (18) and `fishstringer-slang-parse` tests pass.

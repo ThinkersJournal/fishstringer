@@ -874,7 +874,14 @@ fn stmts(
                 decl,
                 args,
                 results,
+                places,
             } => {
+                if !places.is_empty() {
+                    return Err(no(
+                        kernel,
+                        "ExternCall with memory operands (unpopped 0.115.0)",
+                    ));
+                }
                 let mi = cx
                     .module
                     .clone()
@@ -1044,10 +1051,13 @@ fn stmts(
                     "a LaunchGrid statement (unpopped 0.67.0): declined by name",
                 ));
             }
-            Stmt::LetGroup { .. } | Stmt::AssignGroup { .. } | Stmt::StoreAggregate { .. } => {
+            Stmt::LetGroup { .. }
+            | Stmt::AssignGroup { .. }
+            | Stmt::StoreAggregate { .. }
+            | Stmt::LoadGroup { .. } => {
                 return Err(no(
                     kernel,
-                    "an aggregate statement (LetGroup/AssignGroup/StoreAggregate, unpopped 0.90.0)",
+                    "an aggregate statement (LetGroup/AssignGroup/StoreAggregate/LoadGroup, unpopped 0.90.0 and 0.115.0)",
                 ));
             }
             Stmt::Trap => {
@@ -1532,6 +1542,9 @@ fn lower_extern_asm(
     decl: u32,
     template: &str,
 ) -> Result<String, LowerError> {
+    if !d.mem.is_empty() {
+        return Err(no(k, "ExternCall with memory operands (unpopped 0.115.0)"));
+    }
     let np = d.params.len();
     let mut body = String::new();
     let mut rest = template;

@@ -10,8 +10,8 @@ use unpopped::backend::LowerError;
 use unpopped::exec::{AllocDecl, ExecId, Extent, LaunchShape, MemorySpace};
 use unpopped::ir::{CastSpec, RoundMode, Saturation, ScalarExpr};
 use unpopped::kernel::{
-    Block, BodyText, BufferRole, CallArg, Effects, ExternDecl, KernelFn, LocalDecl, Module, Param,
-    Place, Stmt, TargetBody,
+    Block, BodyText, BufferRole, CallArg, Effects, ExternDecl, KernelFn, LocalDecl, MemAccess,
+    MemOperand, Module, Param, Place, Stmt, TargetBody,
 };
 use unpopped_vocab::ElementKind;
 
@@ -135,6 +135,7 @@ fn an_extern_with_a_reference_kernel_emits_the_reference_body() {
                 decl: 0,
                 args: vec![ScalarExpr::Const(2.0), ScalarExpr::Const(3.0)],
                 results: vec![0],
+                places: Vec::new(),
             },
             store_local0(),
         ]),
@@ -159,6 +160,7 @@ fn an_extern_with_no_reference_is_a_named_decline_and_the_control_lowers() {
                     decl: 0,
                     args: vec![ScalarExpr::Const(2.0), ScalarExpr::Const(3.0)],
                     results: vec![0],
+                    places: Vec::new(),
                 },
                 store_local0(),
             ]),
@@ -445,6 +447,7 @@ fn an_extern_with_a_slang_asm_body_becomes_a_spirv_asm_function_and_compiles() {
                 decl: 0,
                 args: vec![ScalarExpr::Const(2.0), ScalarExpr::Const(3.0)],
                 results: vec![0],
+                places: Vec::new(),
             },
             store_local0(),
         ])])
@@ -500,4 +503,28 @@ fn an_extern_pure_value_is_a_named_decline() {
     .with_externs(vec![decl]);
     let d = decline(&m);
     assert!(d.contains("ExternPure"), "{d}");
+}
+
+#[test]
+fn an_extern_call_with_a_memory_operand_is_a_named_decline() {
+    let mut effects = Effects::opaque();
+    effects.writes = vec![MemorySpace::Global];
+    let decl = ExternDecl::new("sink", vec![F], vec![], effects)
+        .with_mem(MemOperand::new(F, MemAccess::Write))
+        .with_body(TargetBody::new(
+            "slang",
+            BodyText::Asm {
+                template: "OpStore {1} {0}".into(),
+                constraints: String::new(),
+            },
+        ));
+    let m = Module::new(vec![entry(vec![Stmt::ExternCall {
+        decl: 0,
+        args: vec![ScalarExpr::Const(2.0)],
+        results: vec![],
+        places: vec![out(tid())],
+    }])])
+    .with_externs(vec![decl]);
+    let d = decline(&m);
+    assert!(d.contains("ExternCall with memory operands"), "{d}");
 }
