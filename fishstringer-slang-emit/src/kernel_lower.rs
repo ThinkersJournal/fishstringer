@@ -1110,10 +1110,15 @@ fn stmts(
                     "a mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md",
                 ));
             }
-            Stmt::CopyBulkStore { .. } | Stmt::BulkCommit | Stmt::BulkWait { .. } => {
+            Stmt::CopyBulkStore { .. }
+            | Stmt::CopyBulkReduce { .. }
+            | Stmt::CopyBulkCluster { .. }
+            | Stmt::StoreAsyncCluster { .. }
+            | Stmt::BulkCommit
+            | Stmt::BulkWait { .. } => {
                 return Err(no(
                     kernel,
-                    "a bulk store statement (CopyBulkStore/BulkCommit/BulkWait): declined by name; an asynchronous bulk copy with no Vulkan spelling",
+                    "a bulk store statement (CopyBulkStore/CopyBulkReduce/CopyBulkCluster/StoreAsyncCluster/BulkCommit/BulkWait): declined by name; an asynchronous bulk copy with no Vulkan spelling",
                 ));
             }
             Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => {
@@ -1122,7 +1127,29 @@ fn stmts(
                     "a bindless statement (BindlessLoad/BindlessStore, unpopped 0.104.0)",
                 ));
             }
-            Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {
+            Stmt::MmaRawDescriptor { .. } | Stmt::Tcgen05Shift { .. } => {
+                return Err(no(
+                    kernel,
+                    "a raw-descriptor or tcgen05 shift statement (MmaRawDescriptor/Tcgen05Shift, unpopped 0.112.0): declined by name; NVIDIA only, no Vulkan spelling",
+                ));
+            }
+            Stmt::CopyTensor { .. }
+            | Stmt::PrefetchTensor { .. }
+            | Stmt::CopyTensorStore { .. }
+            | Stmt::GatherTensor { .. }
+            | Stmt::ScatterTensor { .. }
+            | Stmt::TensorMapReplace { .. }
+            | Stmt::TensorMapFence { .. }
+            | Stmt::TensorMapCopyFence { .. } => {
+                return Err(no(
+                    kernel,
+                    "a tensor-map statement (CopyTensor/PrefetchTensor/CopyTensorStore/GatherTensor/ScatterTensor/TensorMapReplace/TensorMapFence/TensorMapCopyFence, unpopped 0.112.0): declined by name; NVIDIA only, no Vulkan spelling",
+                ));
+            }
+            Stmt::CopyAsync { .. }
+            | Stmt::AsyncCopyArrive { .. }
+            | Stmt::AsyncCommit
+            | Stmt::AsyncWait { .. } => {
                 return Err(no(
                     kernel,
                     "an async copy statement (declined by name, docs/PATENT_SWEEP.md)",
