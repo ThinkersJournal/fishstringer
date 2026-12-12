@@ -1,7 +1,8 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has three kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang` and `matmul_q4_0_tiled_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has four kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang` and
+`qmatvec_q8_0_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -122,6 +123,27 @@ The `M = 1` rows are the gemv pair, the others the tiled pair. The 610M's second
 Two earlier shapes of the gemv are not shipped: one 32-element block per thread was about 2 times slower on the RTX
 4070, and the word loads with scalar `A` loads made the tiled kernel about 2 times slower there from `M = 8`. Other
 cards are not measured.
+
+## Q8_0 loads, measured (2026-12-12)
+
+`qmatvec_q8_0_word.slang` is to `qmatvec_q8_0.slang` what the Q4_0 word kernel is to its old one: each thread takes 8
+quant bytes (8 elements) as two words and the matching elements of `A` as two `float4`. Same method as the Q4_0 section;
+the error over the sum of the terms' magnitudes was at most 8.3e-8 for old and new alike. `M = 1`.
+
+Median time of the new kernel relative to the old one (first run / second run; below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M |
+|---|---|---|
+| 4096 x 32 | 0.88 / 0.88 | 1.16 / 1.12 |
+| 4096 x 128 | 0.88 / 0.88 | 1.11 / 1.10 |
+| 4096 x 512 | 0.74 / 0.75 | 0.57 / 0.55 |
+| 4096 x 1024 | 0.50 / 0.50 | 0.46 / 0.41 |
+| 4096 x 2048 | 0.39 / 0.39 | 0.49 / 0.36 |
+| 4096 x 4096 | 0.33 / 0.33 | 0.48 / 0.42 |
+| 4096 x 8192 | 0.76 / 0.75 | 0.48 / 0.43 |
+| 32000 x 4096 | 0.56 / 0.52 | 0.38 / 0.38 |
+
+Other cards and `M > 1` are not measured.
 
 ## Limits read from two cards
 

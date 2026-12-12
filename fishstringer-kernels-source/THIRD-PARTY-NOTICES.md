@@ -42,6 +42,8 @@ files at the import commit):
 - `kernels/qmatvec_q4_0_word.slang` and `matmul_q4_0_tiled_word.slang` are `qmatvec_q4_0.slang` and
   `matmul_q4_0_tiled.slang` with another K loop, written here; they read the same Q4_0 block layout. The line-overlap
   method above was not run on them.
+- `kernels/qmatvec_q8_0_word.slang` is `qmatvec_q8_0.slang` with another K loop, written here. The line-overlap method
+  above was not run on it.
 - **Format only, not code:** `kernels/dequant_q4_0.slang`, `dequant_q8_0.slang`, `quantize_q8_0.slang` implement
   the GGML Q4_0 / Q8_0 block layouts, which are a data format. They name GGML in their comments; 0 verbatim lines.
   Listed so a reader sees they were checked, not because code was found.
