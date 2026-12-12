@@ -74,6 +74,8 @@ mod gaps;
 mod kernel_lower;
 pub use gaps::GAP_PREFIX;
 
+use std::num::NonZeroU32;
+
 use unpopped::backend::{
     Backend, CallerCaps, Decline, DeclinedOp, DtypeSupport, GeneratedKernel, LowerError, Lowering,
     Spelling, const_lit, lower_dag, lower_dag_multi,
@@ -482,7 +484,7 @@ impl Backend for Slang {
         plan: &KernelPlan<'_>,
         caps: &CallerCaps,
     ) -> Result<GeneratedKernel, LowerError> {
-        self.lower_plan(plan, caps, Dialect::Plain)
+        self.lower_plan(plan, caps, Dialect::Plain, DEFAULT_WIDTH)
     }
 }
 
@@ -496,7 +498,7 @@ impl Slang {
     ///
     /// As [`Backend::lower`], plus the f64 declines above.
     pub fn lower_hlsl(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
-        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Hlsl)
+        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Hlsl, DEFAULT_WIDTH)
     }
 
     /// [`Backend::lower`] for text that `slangc` compiles to SPIR-V. The same text as `lower`, except that 24 f64 ops are
@@ -507,7 +509,28 @@ impl Slang {
     ///
     /// As [`Backend::lower`], plus the f64 declines above.
     pub fn lower_spirv(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
-        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Spirv)
+        self.lower_plan(plan, &CallerCaps::LEGACY, Dialect::Spirv, DEFAULT_WIDTH)
+    }
+
+    /// [`Slang::lower_spirv`] with the workgroup width chosen by the caller: the text is `[numthreads(width, 1, 1)]`
+    /// where `lower_spirv` writes 256, and is otherwise the same. `caps` is as for [`Backend::lower_with`].
+    ///
+    /// The caller dispatches `n.div_ceil(width)` groups. A kernel with no parameter block has no bounds check, so its
+    /// buffers must hold that many whole groups. The width is not checked against any device: it must be within the
+    /// device's `maxComputeWorkGroupSize[0]` and `maxComputeWorkGroupInvocations`.
+    ///
+    /// Which width is faster depends on the card and the kernel; the measurements are in `docs/design-device-profile.md`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Slang::lower_spirv`].
+    pub fn lower_spirv_with_width(
+        &self,
+        plan: &KernelPlan<'_>,
+        caps: &CallerCaps,
+        width: NonZeroU32,
+    ) -> Result<GeneratedKernel, LowerError> {
+        self.lower_plan(plan, caps, Dialect::Spirv, width.get())
     }
 
     fn lower_plan(
@@ -515,6 +538,7 @@ impl Slang {
         plan: &KernelPlan<'_>,
         caps: &CallerCaps,
         dialect: Dialect,
+        width: u32,
     ) -> Result<GeneratedKernel, LowerError> {
         // The ONE statement of slang's legality surface. The JIT used to keep a
         // parallel copy derived from CUDA's rules and apply it to every backend.
@@ -586,7 +610,9 @@ impl Slang {
             assert_no_int_div_or_const(plan.body, plan.dtype, false, false);
         }
         match plan.schedule {
-            Schedule::Scalar => emit_scalar_slang(plan, ctype, n_params, needs_interface, dialect),
+            Schedule::Scalar => {
+                emit_scalar_slang(plan, ctype, n_params, needs_interface, dialect, width)
+            }
             other => Err(LowerError::UnsupportedSchedule {
                 detail: format!(
                     "slang backend v1: the scalar contiguous Elementwise path ONLY — got                      schedule {other:?}. Vectorized / Strided / Reduction / RowReduce /                      Contraction / Scan / Window / RowSort / Im2Col are follow-ups."
@@ -595,6 +621,9 @@ impl Slang {
         }
     }
 }
+
+/// The workgroup width of an elementwise kernel unless the caller states one.
+const DEFAULT_WIDTH: u32 = 256;
 
 /// The scalar contiguous Elementwise emitter — the Slang twin of `emit_scalar`
 /// (CUDA) / `emit_scalar_cpu` (CpuC). Same body math ([`lower_dag`] over the
@@ -606,6 +635,7 @@ fn emit_scalar_slang(
     n_params: usize,
     multi_or_hetero: bool,
     dialect: Dialect,
+    width: u32,
 ) -> Result<GeneratedKernel, LowerError> {
     // The plan carries an interface (explicit slots, the `n` block and guard) when it reads a Param or has a non-trivial output list.
     let with_block = n_params > 0 || multi_or_hetero;
@@ -648,7 +678,7 @@ fn emit_scalar_slang(
         ));
     }
     if with_block {
-        // `n` comes first: the element count the guard below checks, so a launch need not be a multiple of 256.
+        // `n` comes first: the element count the guard below checks, so a launch need not be a multiple of the width.
         s.push_str("struct Params_\n{\n    uint n;\n");
         for i in 0..n_params {
             s.push_str(&format!("    float p{i};\n"));
@@ -660,7 +690,7 @@ fn emit_scalar_slang(
     }
     // Helper functions for the E17 erf/lgamma polyfills go HERE, if the body names one.
     let helpers_at = s.len();
-    s.push_str("[numthreads(256, 1, 1)]\n");
+    s.push_str(&format!("[numthreads({width}, 1, 1)]\n"));
     s.push_str(&format!(
         "void {name}(uint3 tid : SV_DispatchThreadID) {{\n"
     ));

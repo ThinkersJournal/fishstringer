@@ -1,7 +1,7 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slices 2 and 3 are not built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 is not built. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -41,6 +41,30 @@ pub struct DeviceProfile {
 Cooperative matrix and int8 dot are left out of the first slice: nothing the emitter writes would read them yet, and
 cooperative matrix shapes need the capability data ROADMAP row 18 waits on. The existing holds in
 `SLANG_EMISSION_COVERAGE.md` are unchanged by this note.
+
+## Elementwise width, measured (2026-12-11)
+
+GPU timestamps around one dispatch, device-local buffers, two `float` inputs and one output in the shape `lower`
+writes, hand-written for the benchmark (not taken from the emitter) and compiled with `slangc` to SPIR-V. 40 timed
+runs per cell with the widths interleaved; the whole benchmark was run twice. RTX 4070 Laptop (driver 621.47) and
+Radeon 610M. Two bodies: `add` is `a + b`; `math` is `tanh(exp(a) * sqrt(b)) + log(a + b)`.
+
+Median time at 16777216 elements, relative to width 256 (first run / second run; below 1 is faster):
+
+| Card, body | 32 | 64 | 128 | 512 | 1024 |
+|---|---|---|---|---|---|
+| 610M, `math` | 0.963 / 0.962 | 0.968 / 0.966 | 0.978 / 0.974 | 1.037 / 1.025 | 1.057 / 1.063 |
+| 610M, `add` | 1.028 / 1.004 | 1.031 / 1.000 | 1.019 / 1.009 | 1.014 / 1.003 | 0.991 / 0.988 |
+| RTX 4070, `math` | 1.001 / 1.185 | 1.001 / 1.001 | 1.000 / 0.999 | 1.001 / 0.999 | 0.988 / 0.985 |
+| RTX 4070, `add` | 1.009 / 1.009 | 1.000 / 0.998 | 1.000 / 0.999 | 1.002 / 1.001 | 1.008 / 1.007 |
+
+- The one gain seen in both runs and above 2% is the 610M on `math`: widths 32 and 64 are 3 to 4% faster than 256.
+  At 262144 elements the same direction shows (0.968 to 0.972).
+- The RTX 4070 `math` figure at width 32 did not repeat (its second run had a wide spread).
+- At 4096 elements the 4070's times are a few microseconds in steps of about one, too coarse to compare.
+
+So slice 2 is built as a width the **caller** states, `Slang::lower_spirv_with_width`; the default stays 256. The
+emitter does not pick a width from device limits: one card and one body are not enough to write that rule.
 
 ## Limits read from two cards
 
