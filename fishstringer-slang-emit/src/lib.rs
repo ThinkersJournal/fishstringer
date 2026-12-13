@@ -354,7 +354,7 @@ impl Slang {
         kernel_lower::lower_module(module, entry, kernel_lower::Mode::Hlsl)
     }
 
-    /// [`Backend::lower_kernel`] for an **HLSL** consumer (board 506, `docs/PATENT_SWEEP.md`): a `Subgroup`-scope
+    /// [`Backend::lower_kernel`] for an **HLSL** consumer (board 506): a `Subgroup`-scope
     /// `Collective` lowers to HLSL wave intrinsics instead of declining. Lowered: `Reduce` of Sum/Prod/Max/Min/And/Or/Xor
     /// over `I32`/`U32`/`F32` (float Max/Min decline: unmeasured NaN rule), `Shuffle` (all four modes), `Vote` All/Any, and
     /// `Broadcast`. Still declined by name: `Scan`, `ReduceWith`/`ScanWith`, `CollectiveTuple`, `Vote` Ballot and every

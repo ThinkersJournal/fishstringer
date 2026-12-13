@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! unpopped 0.62.0 tile statements and `MemorySpace::Tile`: each declines by name (a typed gap), none is `#[ignore]`d.
-//! The 519 B text rides in the decline verbatim; it is CireSnave's risk call, not a clearance.
 
 use fishstringer_slang_emit::{GAP_PREFIX, Slang};
 use unpopped::backend::{Backend, LowerError};
@@ -8,8 +7,6 @@ use unpopped::exec::{AllocDecl, Extent, MemorySpace};
 use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{Block, KernelFn, Place, Stmt};
 use unpopped_vocab::ElementKind;
-
-const TEXT: &str = "lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read";
 
 fn decline(k: &KernelFn) -> String {
     match Slang.lower_kernel(k) {
@@ -89,7 +86,6 @@ fn each_tile_statement_declines_by_name() {
         let d = decline(&stmt_only(vec![st]));
         assert!(d.starts_with(GAP_PREFIX), "{name}: {d}");
         assert!(d.contains(what), "{name}: {d}");
-        assert!(d.contains(TEXT), "{name}: {d}");
         assert!(!d.contains("checker refuses"), "{name}: {d}");
     }
 }
@@ -99,7 +95,6 @@ fn a_tile_allocation_declines_by_name() {
     let d = decline(&kernel(vec![Stmt::Return]));
     assert!(d.starts_with(GAP_PREFIX), "{d}");
     assert!(d.contains("tile allocation"), "{d}");
-    assert!(d.contains(TEXT), "{d}");
 }
 
 #[test]

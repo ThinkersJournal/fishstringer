@@ -22,7 +22,7 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
         }
         if a.space == MemorySpace::Tile {
             return Some(format!(
-                "tile allocation (`{}`, MemorySpace::Tile, unpopped 0.62.0): declined by name; lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read",
+                "tile allocation (`{}`, MemorySpace::Tile, unpopped 0.62.0): declined by name on the Slang target",
                 a.name
             ));
         }
@@ -43,10 +43,11 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
             p.name
         ));
     }
-    if let Some(i) = kernel.locals.iter().position(|d| d.pointer.is_some()) {
-        return Some(format!(
-            "pointer local `l{i}` (unpopped 0.70.0): declined by name"
-        ));
+    if let Some((i, d)) = (kernel.locals.iter().enumerate()).find(|(_, d)| d.pointer.is_some()) {
+        return Some(match d.array {
+            Some(_) => format!("pointer array local `l{i}` (unpopped 0.119.0): declined by name"),
+            None => format!("pointer local `l{i}` (unpopped 0.70.0): declined by name"),
+        });
     }
     if let Some(l) = &kernel.launch {
         if l.devices > 1 {
@@ -101,7 +102,7 @@ fn block_gap(b: &Block, hlsl: bool) -> Option<String> {
 fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
     if scope != Scope::Subgroup {
         return Some(format!(
-            "collective at {scope:?} scope: only subgroup collectives are lowered, and only for HLSL (board 506); block-scope collectives stay declined (board 434 C)"
+            "collective at {scope:?} scope: only subgroup collectives are lowered, and only for HLSL (board 506); block-scope collectives stay declined"
         ));
     }
     match kind {
@@ -111,7 +112,7 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
             "Vote Ballot: HLSL `WaveActiveBallot` returns a `uint4`, the IR's Ballot is one 32-bit mask; not lowered (board 506)".into(),
         ),
         CollectiveKind::Scan { .. } | CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
-            "Scan/ReduceWith/ScanWith collective: declined by name, patent risk, board 434 C, see docs/PATENT_SWEEP.md".into(),
+            "Scan/ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
         ),
         _ => Some("collective kind not known to this emitter: declined by name".into()),
     }
@@ -120,29 +121,27 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
 fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
     match s {
         Stmt::SetPtr { .. } => Some("SetPtr statement (unpopped 0.70.0): declined by name".into()),
-        // Held on board 434 = C (CireSnave 2026-11-13): Slang to SPIR-V is non-NVIDIA, so these four are declined by
-        // name. See docs/PATENT_SWEEP.md. A rule for what this target may ever emit, not a missing feature.
+        Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => {
+            Some("pointer statement (StorePtr/PtrToInt, unpopped 0.119.0): declined by name".into())
+        }
+        // Held: declined by name. A rule for what this target may emit, not a missing feature.
         Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => Some(
-            "async copy statement (CopyAsync/AsyncCommit/AsyncWait): declined by name, patent risk, see docs/PATENT_SWEEP.md".into(),
+            "async copy statement (CopyAsync/AsyncCommit/AsyncWait): held, declined by name on the Slang target".into(),
         ),
-        // Board 434 C extended (CireSnave 2026-11-16): NVIDIA US11803380B2 (mbarrier) and US12204897B2 / US12710961B2
-        // (a wait on a count of pending matrix-multiply operations). Possible exposure: never lowered to a hardware
-        // operation on this non-NVIDIA target. See docs/PATENT_SWEEP.md.
+        // Held: never lowered to a hardware operation on this non-NVIDIA target.
         Stmt::MbarInit { .. }
         | Stmt::MbarArrive { .. }
         | Stmt::MbarCompleteTx { .. }
         | Stmt::MbarWait { .. }
         | Stmt::CopyBulk { .. } => Some(
-            "mbarrier statement (MbarInit/MbarArrive/MbarCompleteTx/MbarWait/CopyBulk): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md".into(),
+            "mbarrier statement (MbarInit/MbarArrive/MbarCompleteTx/MbarWait/CopyBulk): held, declined by name on the Slang target".into(),
         ),
-        // CopyUnpack (unpopped 0.58.0): patent-class decline, board 434 C. It completes on an mbarrier, and unpopped
-        // v0.58.0 kernel.rs:1095 says "the patent note on Stmt::CopyBulk applies; emitters for other manufacturers
-        // decline it". Not a PATENT_SWEEP row by name; the basis is that doc line. Slang to SPIR-V is non-NVIDIA.
+        // CopyUnpack (unpopped 0.58.0): held. It completes on an mbarrier.
         Stmt::CopyUnpack { .. } => Some(
-            "CopyUnpack statement: FP4 unpack copy completing on an mbarrier; declined by name, possible exposure, board 434 C (unpopped 0.58.0 kernel.rs: the CopyBulk patent note applies), see docs/PATENT_SWEEP.md".into(),
+            "CopyUnpack statement: FP4 unpack copy completing on an mbarrier; held, declined by name on the Slang target".into(),
         ),
         Stmt::WgmmaWait { .. } | Stmt::Tcgen05Commit { .. } => Some(
-            "pending-matrix-multiply wait (WgmmaWait/Tcgen05Commit): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md".into(),
+            "pending-matrix-multiply wait (WgmmaWait/Tcgen05Commit): held, declined by name on the Slang target".into(),
         ),
         // U8c (unpopped 0.57.0): NVIDIA-only constructs with no Vulkan spelling, outside the target for good.
         Stmt::ProxyFence { .. } => Some(
@@ -161,11 +160,9 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         | Stmt::Tcgen05RelinquishPermit => Some(
             "Tcgen05 statement (Tcgen05Mma/Tcgen05Ld/Tcgen05Alloc/Tcgen05Dealloc/Tcgen05RelinquishPermit): NVIDIA tensor-memory matrix multiply, no Vulkan spelling".into(),
         ),
-        // unpopped 0.62.0 tile statements: declined by name. Board 519 B text, verbatim: "lifted by CireSnave 2026-11-26
-        // (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and
-        // medium claims remain NEEDS MORE as read". No transpose and no saturating variant (US12405770B2 hold).
+        // unpopped 0.62.0 tile statements: declined by name. No transpose and no saturating variant.
         Stmt::TileLoad { .. } | Stmt::TileMma { .. } | Stmt::TileFill { .. } | Stmt::TileStore { .. } | Stmt::TileConvert { .. } => Some(
-            "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0; TileConvert, 0.116.0): declined by name; lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read".into(),
+            "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0; TileConvert, 0.116.0): declined by name on the Slang target".into(),
         ),
         // unpopped 0.67.0: declined by name on every non-CUDA target (see the note on the statement in unpopped).
         Stmt::LaunchGrid { .. } => Some(
@@ -173,7 +170,7 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         ),
         Stmt::Collective { kind, scope, .. } if hlsl => hlsl_collective_gap(kind, *scope),
         Stmt::Collective { .. } | Stmt::CollectiveTuple { .. } => Some(
-            "collective statement (Reduce/Scan/Shuffle/Vote/Broadcast, tuple forms): declined by name, patent risk, see docs/PATENT_SWEEP.md".into(),
+            "collective statement (Reduce/Scan/Shuffle/Vote/Broadcast, tuple forms): held, declined by name on the Slang target".into(),
         ),
         Stmt::Barrier { scope, .. } => {
             if *scope == Scope::Device {
@@ -217,7 +214,7 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         // New in unpopped 0.104.0.
         Stmt::MarkedLoad { .. }
         | Stmt::MarkedStore { .. } => Some(
-            "marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held: US9324175B2, see docs/hlsl-subgroup-consumer-note.md row S4".into(),
+            "marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held on the Slang target, see docs/hlsl-subgroup-consumer-note.md row S4".into(),
         ),
         Stmt::AtomicLoad { .. }
         | Stmt::AtomicStore { .. } => Some(
@@ -230,7 +227,7 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::StreamKShare { .. }
         | Stmt::WorkRequest { .. }
         | Stmt::GridRegisters { .. } => Some(
-            "grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name; unpopped marks it NVIDIA only".into(),
+            "grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name on the Slang target; unpopped marks it NVIDIA only".into(),
         ),
         Stmt::MaskedSync { .. }
         | Stmt::MaskedCollective { .. } => Some(
@@ -242,7 +239,7 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         | Stmt::MbarCluster { .. }
         | Stmt::CopyBulkMulticast { .. }
         | Stmt::Tcgen05CommitMulticast { .. } => Some(
-            "mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md".into(),
+            "mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): held, declined by name on the Slang target".into(),
         ),
         Stmt::CopyBulkStore { .. }
         | Stmt::BulkCommit

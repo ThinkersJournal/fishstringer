@@ -537,3 +537,42 @@ fn a_pointer_array_parameter_is_a_named_decline() {
     let d = decline(&Module::new(vec![k]));
     assert!(d.contains("pointer array parameter `ptrs`"), "{d}");
 }
+
+/// unpopped 0.119.1 lets a pure extern call be a `While` condition or a `For` bound: still a named decline.
+#[test]
+fn an_extern_pure_loop_condition_or_bound_is_a_named_decline() {
+    let decl = ExternDecl::new("fast_mad", vec![F, F], vec![F], Effects::pure()).with_reference(1);
+    let call = || ScalarExpr::ExternPure {
+        decl: 0,
+        ty: F,
+        args: vec![ScalarExpr::Const(2.0), ScalarExpr::Const(3.0)],
+    };
+    let n = ExternDecl::new("count", vec![], vec![ElementKind::U32], Effects::pure());
+    let count = || ScalarExpr::ExternPure {
+        decl: 1,
+        ty: ElementKind::U32,
+        args: vec![],
+    };
+    let zero = || ScalarExpr::ConstInt(0, ElementKind::U32);
+    let loops = [
+        Stmt::While {
+            cond: call(),
+            body: Block(vec![Stmt::Break]),
+        },
+        Stmt::For {
+            local: 4,
+            start: zero(),
+            end: count(),
+            step: ScalarExpr::ConstInt(1, ElementKind::U32),
+            unroll: Default::default(),
+            body: Block(vec![]),
+        },
+    ];
+    for st in loops {
+        let mut e = entry(vec![st]);
+        e.locals.push(LocalDecl::scalar(ElementKind::U32));
+        let m = Module::new(vec![e, helper()]).with_externs(vec![decl.clone(), n.clone()]);
+        let d = decline(&m);
+        assert!(d.contains("ExternPure"), "{d}");
+    }
+}

@@ -15,7 +15,7 @@ use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
 use unpopped_vocab::{ElementKind, TargetId};
 
-const NEW: [ElementKind; 7] = [
+const NEW: [ElementKind; 8] = [
     ElementKind::F128,
     ElementKind::I128,
     ElementKind::U128,
@@ -23,6 +23,7 @@ const NEW: [ElementKind; 7] = [
     ElementKind::U256,
     ElementKind::F8E3M4,
     ElementKind::F8UE4M3,
+    ElementKind::F8UE5M3,
 ];
 
 /// `out[tid] = in[tid]` over `dt`.
@@ -54,7 +55,7 @@ fn copy(dt: ElementKind) -> KernelFn {
 }
 
 #[test]
-fn the_seven_new_rows_are_unsupported_on_every_target() {
+fn the_new_rows_are_unsupported_on_every_target() {
     let mut n = 0;
     for dt in NEW {
         for tok in ["vulkan:sg32.arith-f16-i8", "vulkan:sg32", "cuda:sm_90"] {
@@ -67,7 +68,7 @@ fn the_seven_new_rows_are_unsupported_on_every_target() {
             n += 1;
         }
     }
-    assert_eq!(n, 21, "no row was skipped");
+    assert_eq!(n, 24, "no row was skipped");
 }
 
 #[test]
@@ -89,5 +90,5 @@ fn a_kernel_over_each_new_row_declines_by_name() {
         }
         n += 1;
     }
-    assert_eq!(n, 7, "no row was skipped");
+    assert_eq!(n, 8, "no row was skipped");
 }

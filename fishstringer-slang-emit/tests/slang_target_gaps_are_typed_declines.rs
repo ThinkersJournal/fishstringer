@@ -73,12 +73,12 @@ fn a_block_barrier_is_not_a_gap() {
 }
 
 #[test]
-fn the_patent_flagged_async_statements_decline_by_name() {
+fn the_held_async_statements_decline_by_name() {
     for st in [Stmt::AsyncCommit, Stmt::AsyncWait { pending: 0 }] {
         let mut k = empty();
         k.body.0.push(st);
         gap(&k, "async copy statement");
-        gap(&k, "PATENT_SWEEP");
+        gap(&k, "held");
     }
 }
 
@@ -289,10 +289,9 @@ fn a_dense_mma_declines_by_name_but_is_not_a_target_gap() {
     assert!(d.contains(atom.name()), "{d}");
 }
 
-/// Board 434 C extended (CireSnave 2026-11-16): NVIDIA US11803380B2, US12204897B2, US12710961B2. Each statement is
-/// refused by name; the control (an empty kernel) gets no gap prefix.
+/// Each held statement is refused by name; the control (an empty kernel) gets no gap prefix.
 #[test]
-fn the_patent_flagged_mbarrier_and_matrix_wait_statements_decline_by_name() {
+fn the_held_mbarrier_and_matrix_wait_statements_decline_by_name() {
     use unpopped::ir::ScalarExpr;
     use unpopped::kernel::Place;
     let bar = || Place::Alloc {
@@ -351,11 +350,11 @@ fn the_patent_flagged_mbarrier_and_matrix_wait_statements_decline_by_name() {
         let mut k = empty();
         k.body.0.push(st);
         gap(&k, what);
-        gap(&k, "board 434 C extended");
+        gap(&k, "held");
     }
 }
 
-/// Board 434 C: `Collective` and `CollectiveTuple` (every kind) are refused by name, at the top level and nested inside
+/// `Collective` and `CollectiveTuple` (every kind) are refused by name, at the top level and nested inside
 /// `If`, `For` and `While` bodies at depth. The control (an empty kernel, and the same nesting around a harmless
 /// statement) gets no gap prefix, so the nesting walk is what finds the collective.
 #[test]
@@ -426,7 +425,7 @@ fn collective_and_collective_tuple_decline_by_name_including_nested() {
             let mut k = empty();
             k.body.0.push(st);
             gap(&k, "collective statement");
-            gap(&k, "PATENT_SWEEP");
+            gap(&k, "held");
             n += 1;
         }
     }

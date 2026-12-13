@@ -689,7 +689,7 @@ fn stmts(
             // an optimiser-hint lowering is a later row (cluster ruling 2026-11-28). Pinned by `tests/lower_kernel_assume.rs`.
             Stmt::Assume { .. } => {}
             // unpopped 0.66.0 U55: a scheduling hint means nothing (never a fence or barrier); ignoring it is always correct, and
-            // no AMD-lowering patent read exists (pm-assist 2026-11-28): omitted, not lowered. Pinned by `tests/libm_decline.rs`.
+            // omitted, not lowered. Pinned by `tests/libm_decline.rs`.
             Stmt::ScheduleHint { .. } => {}
             Stmt::Fence { scope, .. } => match scope {
                 Scope::Block => out.push_str(&format!(
@@ -938,7 +938,7 @@ fn stmts(
             // purpose). Only THIS match is exhaustive: `callees`, `alloc_args` and `extern_uses` still end in `_ => {}`
             // and recurse only into If/For/While, which is right while those are the only `Stmt` variants that carry a
             // `Block` (checked against the 0.57.0 source); a new block-carrying variant needs those three updated.
-            // The patent-held and U8c ones are declined earlier, by name, in `gaps.rs`, whose wording differs from the
+            // The held and U8c ones are declined earlier, by name, in `gaps.rs`, whose wording differs from the
             // text here (the two sites are defence in depth for each other; edit both together).
             Stmt::MulticastLoadReduce { .. } => {
                 return Err(no(
@@ -973,7 +973,7 @@ fn stmts(
             Stmt::Collective { .. } | Stmt::CollectiveTuple { .. } => {
                 return Err(no(
                     kernel,
-                    "a collective statement (declined by name, docs/PATENT_SWEEP.md)",
+                    "a collective statement (held, declined by name on the Slang target)",
                 ));
             }
             Stmt::MatrixLoad { .. } | Stmt::MatrixStore { .. } => {
@@ -990,7 +990,7 @@ fn stmts(
             | Stmt::CopyUnpack { .. } => {
                 return Err(no(
                     kernel,
-                    "an mbarrier statement (declined by name, docs/PATENT_SWEEP.md)",
+                    "an mbarrier statement (held, declined by name on the Slang target)",
                 ));
             }
             Stmt::ProxyFence { .. } => {
@@ -1035,7 +1035,7 @@ fn stmts(
             Stmt::WgmmaWait { .. } | Stmt::Tcgen05Commit { .. } => {
                 return Err(no(
                     kernel,
-                    "a pending-matrix-multiply wait (declined by name, docs/PATENT_SWEEP.md)",
+                    "a pending-matrix-multiply wait (held, declined by name on the Slang target)",
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
@@ -1043,6 +1043,13 @@ fn stmts(
                 return Err(no(
                     kernel,
                     "a SetPtr statement (unpopped 0.70.0): declined by name",
+                ));
+            }
+            // Defence in depth, as above: `gaps.rs` declines it first.
+            Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => {
+                return Err(no(
+                    kernel,
+                    "a pointer statement (StorePtr/PtrToInt, unpopped 0.119.0): declined by name",
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
@@ -1083,7 +1090,7 @@ fn stmts(
             Stmt::MarkedLoad { .. } | Stmt::MarkedStore { .. } => {
                 return Err(no(
                     kernel,
-                    "a marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held: US9324175B2, see docs/hlsl-subgroup-consumer-note.md row S4",
+                    "a marked memory access (MarkedLoad/MarkedStore, volatile or coherent): declined by name, held on the Slang target, see docs/hlsl-subgroup-consumer-note.md row S4",
                 ));
             }
             Stmt::AtomicLoad { .. } | Stmt::AtomicStore { .. } => {
@@ -1101,7 +1108,7 @@ fn stmts(
             Stmt::StreamKShare { .. } | Stmt::WorkRequest { .. } | Stmt::GridRegisters { .. } => {
                 return Err(no(
                     kernel,
-                    "a grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name; unpopped marks it NVIDIA only",
+                    "a grid scheduling statement (StreamKShare/WorkRequest/GridRegisters): held, declined by name on the Slang target; unpopped marks it NVIDIA only",
                 ));
             }
             Stmt::MaskedSync { .. } | Stmt::MaskedCollective { .. } => {
@@ -1118,7 +1125,7 @@ fn stmts(
             | Stmt::Tcgen05CommitMulticast { .. } => {
                 return Err(no(
                     kernel,
-                    "a mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): declined by name, possible exposure, board 434 C extended, see docs/PATENT_SWEEP.md",
+                    "a mbarrier statement (MbarExpectTx/MbarTestWait/MbarInitFence/MbarCluster/CopyBulkMulticast/Tcgen05CommitMulticast): held, declined by name on the Slang target",
                 ));
             }
             Stmt::CopyBulkStore { .. }
@@ -1163,7 +1170,7 @@ fn stmts(
             | Stmt::AsyncWait { .. } => {
                 return Err(no(
                     kernel,
-                    "an async copy statement (declined by name, docs/PATENT_SWEEP.md)",
+                    "an async copy statement (held, declined by name on the Slang target)",
                 ));
             }
         }
@@ -1386,7 +1393,7 @@ fn lower_entry(
             MemorySpace::Tile => {
                 return Err(no(
                     kernel,
-                    "a Tile allocation (MemorySpace::Tile, unpopped 0.62.0): declined by name",
+                    "a Tile allocation (MemorySpace::Tile, unpopped 0.62.0): declined by name on the Slang target",
                 ));
             }
             MemorySpace::Tensor => {
