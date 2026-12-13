@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! unpopped 0.60.0 (E1a, KISS 0.24.0) added seven `ElementKind` rows: `F128`, `I128`, `U128`, `I256`, `U256`, `F8E3M4` and
-//! `F8UE4M3`. This emitter spells none of them, and each must be declined **by name**, never lowered and never panicking.
+//! `F8UE4M3`; later releases added `F8UE5M3`, `I2` and `U2`. This emitter spells none of them, and each must be declined **by name**, never lowered and never panicking.
 //!
 //! What Slang offers (measured with slangc 2026.8 by compiling `RWStructuredBuffer<T>` for `-target hlsl`; the Slang docs
 //! were not read): `half`, `float`, `double`, `int64_t` and the `FloatE4M3`/`FloatE5M2` types compile; `float128_t`,
@@ -15,7 +15,7 @@ use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
 use unpopped_vocab::{ElementKind, TargetId};
 
-const NEW: [ElementKind; 8] = [
+const NEW: [ElementKind; 10] = [
     ElementKind::F128,
     ElementKind::I128,
     ElementKind::U128,
@@ -24,6 +24,8 @@ const NEW: [ElementKind; 8] = [
     ElementKind::F8E3M4,
     ElementKind::F8UE4M3,
     ElementKind::F8UE5M3,
+    ElementKind::I2,
+    ElementKind::U2,
 ];
 
 /// `out[tid] = in[tid]` over `dt`.
@@ -68,7 +70,7 @@ fn the_new_rows_are_unsupported_on_every_target() {
             n += 1;
         }
     }
-    assert_eq!(n, 24, "no row was skipped");
+    assert_eq!(n, 30, "no row was skipped");
 }
 
 #[test]
@@ -79,7 +81,12 @@ fn a_kernel_over_each_new_row_declines_by_name() {
         .expect("control lowers");
     let mut n = 0;
     for dt in NEW {
-        match Slang.lower_kernel(&copy(dt)) {
+        let mut k = copy(dt);
+        // The checker refuses a store of a 2-bit element to a global buffer, so those two rows only load.
+        if matches!(dt, ElementKind::I2 | ElementKind::U2) {
+            k.body.0.truncate(1);
+        }
+        match Slang.lower_kernel(&k) {
             Err(LowerError::UnsupportedKernel { detail }) => {
                 assert!(detail.contains(&format!("{dt:?}")), "{dt:?}: {detail}");
             }
@@ -90,5 +97,5 @@ fn a_kernel_over_each_new_row_declines_by_name() {
         }
         n += 1;
     }
-    assert_eq!(n, 8, "no row was skipped");
+    assert_eq!(n, 10, "no row was skipped");
 }

@@ -186,3 +186,23 @@ fn a_cluster_scope_atomic_is_a_named_gap() {
         other => panic!("expected a gap decline, got {other:?}"),
     }
 }
+
+/// unpopped 0.128 `AtomicOp::AddFtz` flushes to zero, so it is never spelled as the plain `Add`.
+#[test]
+fn add_ftz_is_never_spelled_as_add() {
+    let mut k = kernel(ElementKind::U32, Scope::Device);
+    k.body = Block(vec![Stmt::AtomicRmw {
+        op: AtomicOp::AddFtz,
+        place: buf(1, tid()),
+        value: cu(1),
+        old: None,
+        order: MemoryOrder::Relaxed,
+        scope: Scope::Device,
+    }]);
+    match Slang.lower_kernel(&k) {
+        Err(LowerError::UnsupportedKernel { detail }) => {
+            assert!(detail.contains("AddFtz"), "{detail}");
+        }
+        other => panic!("expected a decline, got {other:?}"),
+    }
+}

@@ -284,6 +284,10 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
             }
             Ok(format!("(({})({}))", ctype(kernel, to)?, spell(kernel, x)?))
         }
+        ScalarExpr::IntOp3(..) => Err(no(
+            kernel,
+            "the IntOp3 expression (unpopped 0.128): declined by name",
+        )),
         ScalarExpr::Add(a, b) => arith(a, "+", b),
         ScalarExpr::Sub(a, b) => arith(a, "-", b),
         ScalarExpr::Mul(a, b) => arith(a, "*", b),
@@ -726,6 +730,13 @@ fn stmts(
                     AtomicOp::Or => "InterlockedOr",
                     AtomicOp::Xor => "InterlockedXor",
                     AtomicOp::Exchange => "InterlockedExchange",
+                    // Flush to zero is part of the operation: never spelled as the plain `Add`.
+                    AtomicOp::AddFtz => {
+                        return Err(no(
+                            kernel,
+                            "an AddFtz atomic (unpopped 0.128): declined by name",
+                        ));
+                    }
                     _ => return Err(no(kernel, "this atomic operation")),
                 };
                 let tail = match old {
@@ -987,10 +998,24 @@ fn stmts(
             | Stmt::MbarCompleteTx { .. }
             | Stmt::MbarWait { .. }
             | Stmt::CopyBulk { .. }
-            | Stmt::CopyUnpack { .. } => {
+            | Stmt::CopyUnpack { .. }
+            | Stmt::MbarInval { .. } => {
                 return Err(no(
                     kernel,
                     "an mbarrier statement (held, declined by name on the Slang target)",
+                ));
+            }
+            // Defence in depth, as below: `gaps.rs` declines these first.
+            Stmt::LaneShuffle { .. } => {
+                return Err(no(
+                    kernel,
+                    "the LaneShuffle statement (unpopped 0.128): declined by name",
+                ));
+            }
+            Stmt::ClusterProxyFence { .. } => {
+                return Err(no(
+                    kernel,
+                    "the ClusterProxyFence statement: Vulkan compute has no thread-block clusters",
                 ));
             }
             Stmt::ProxyFence { .. } => {
@@ -1013,6 +1038,7 @@ fn stmts(
             | Stmt::Tcgen05MmaPair { .. }
             | Stmt::Tcgen05Cp { .. }
             | Stmt::Tcgen05Ld { .. }
+            | Stmt::Tcgen05St { .. }
             | Stmt::Tcgen05Alloc { .. }
             | Stmt::Tcgen05Dealloc { .. }
             | Stmt::Tcgen05RelinquishPermit => {
@@ -1026,7 +1052,9 @@ fn stmts(
             | Stmt::TileMma { .. }
             | Stmt::TileFill { .. }
             | Stmt::TileStore { .. }
-            | Stmt::TileConvert { .. } => {
+            | Stmt::TileConvert { .. }
+            | Stmt::TileAxpby { .. }
+            | Stmt::TileShape { .. } => {
                 return Err(no(
                     kernel,
                     "a tile statement (TileLoad/TileMma/TileFill/TileStore/TileConvert, unpopped 0.62.0 and 0.116.0): declined by name",
