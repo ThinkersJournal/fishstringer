@@ -7,3 +7,6 @@ The emitter lowers none of the new forms; each is declined by name: pointer arra
 (`LocalDecl::pointer_array`), `Stmt::StorePtr`, `Stmt::PtrToInt`, the element kind `F8UE5M3`, and a pure extern call
 used as a `While` condition or a `For` bound. Verified by the decline tests, including the published fixtures for the
 two new statements.
+
+Decline messages for held statements are reworded, so a consumer that matches on their text must update; an
+internal notes file is removed from the repository.
