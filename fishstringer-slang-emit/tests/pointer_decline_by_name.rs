@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! unpopped 0.70.0 pointer locals, `Stmt::SetPtr` and `Place::Ptr`: each declines by name (a typed gap).
+//! unpopped pointer locals, `Stmt::SetPtr` and `Place::Ptr` (0.70.0), pointer arrays, `Stmt::StorePtr` and
+//! `Stmt::PtrToInt` (0.119.0): each declines by name (a typed gap).
 
 use fishstringer_slang_emit::{GAP_PREFIX, Slang};
 use unpopped::backend::{Backend, LowerError};
@@ -52,6 +53,32 @@ fn pointer_constructs_decline_by_name() {
                 }],
             ),
             "pointer place",
+        ),
+        (
+            decline(
+                vec![LocalDecl::pointer_array(
+                    ElementKind::F32,
+                    MemorySpace::Global,
+                    4,
+                )],
+                vec![Stmt::Return],
+            ),
+            "pointer array local",
+        ),
+        (
+            decline(
+                vec![],
+                vec![Stmt::StorePtr {
+                    array: 0,
+                    index: zero(),
+                    from: 1,
+                }],
+            ),
+            "StorePtr/PtrToInt",
+        ),
+        (
+            decline(vec![], vec![Stmt::PtrToInt { local: 0, from: 1 }]),
+            "StorePtr/PtrToInt",
         ),
     ];
     for (d, what) in cases {

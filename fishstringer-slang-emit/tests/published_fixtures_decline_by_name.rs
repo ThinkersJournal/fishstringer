@@ -86,6 +86,8 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("ExternCall", NotYet),
     ("LaunchGrid", Gap),
     ("SetPtr", Gap),
+    ("StorePtr", Gap),
+    ("PtrToInt", Gap),
     ("LetGroup", NotYet),
     ("AssignGroup", NotYet),
     ("StoreAggregate", NotYet),
@@ -194,6 +196,8 @@ fn the_gap_declines_name_their_construct() {
         ("Wgmma", "Wgmma"),
         ("LaunchGrid", "LaunchGrid statement"),
         ("SetPtr", "pointer local"),
+        ("StorePtr", "pointer local"),
+        ("PtrToInt", "pointer local"),
     ] {
         let Err(LowerError::UnsupportedKernel { detail }) = lower(&fixture(name).unwrap()) else {
             panic!("{name} did not decline");

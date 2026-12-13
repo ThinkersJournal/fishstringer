@@ -1046,6 +1046,13 @@ fn stmts(
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
+            Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => {
+                return Err(no(
+                    kernel,
+                    "a pointer statement (StorePtr/PtrToInt, unpopped 0.119.0): declined by name",
+                ));
+            }
+            // Defence in depth, as above: `gaps.rs` declines it first.
             Stmt::LaunchGrid { .. } => {
                 return Err(no(
                     kernel,
