@@ -134,6 +134,12 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("TensorMapReplace", NotYet),
     ("BindlessLoad", NotYet),
     ("BindlessStore", NotYet),
+    ("LaneShuffle", Gap),
+    ("MbarInval", Gap),
+    ("TileAxpby", Gap),
+    ("TileShape", Gap),
+    ("ClusterProxyFence", Gap),
+    ("Tcgen05St", Gap),
 ];
 
 fn lower(f: &Fixture) -> Result<String, LowerError> {

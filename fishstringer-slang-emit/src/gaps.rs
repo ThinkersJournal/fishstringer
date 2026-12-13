@@ -65,6 +65,11 @@ pub(crate) fn first_gap(kernel: &KernelFn, hlsl: bool) -> Option<String> {
             "bounded recursion (`KernelFn::max_depth` = {depth}, unpopped 0.67.0): declined by name; only a CUDA target spells it"
         ));
     }
+    if kernel.fast_math {
+        return Some(
+            "fast-math kernel (`KernelFn::fast_math`, unpopped 0.128): declined by name".into(),
+        );
+    }
     block_gap(&kernel.body, hlsl)
 }
 
@@ -106,6 +111,9 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
         ));
     }
     match kind {
+        CollectiveKind::TransposeM8N8 => Some(
+            "TransposeM8N8 collective (unpopped 0.128): declined by name; unpopped marks it NVIDIA only".into(),
+        ),
         CollectiveKind::Reduce(_) | CollectiveKind::Shuffle { .. } | CollectiveKind::Broadcast { .. } => None,
         CollectiveKind::Vote(VoteKind::All | VoteKind::Any) => None,
         CollectiveKind::Vote(_) => Some(
@@ -161,6 +169,21 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
             "Tcgen05 statement (Tcgen05Mma/Tcgen05Ld/Tcgen05Alloc/Tcgen05Dealloc/Tcgen05RelinquishPermit): NVIDIA tensor-memory matrix multiply, no Vulkan spelling".into(),
         ),
         // unpopped 0.62.0 tile statements: declined by name. No transpose and no saturating variant.
+        Stmt::TileAxpby { .. } | Stmt::TileShape { .. } => Some(
+            "tile statement (TileAxpby/TileShape, unpopped 0.128): declined by name on the Slang target".into(),
+        ),
+        Stmt::LaneShuffle { .. } => Some(
+            "LaneShuffle statement (unpopped 0.128): declined by name on the Slang target".into(),
+        ),
+        Stmt::ClusterProxyFence { .. } => Some(
+            "ClusterProxyFence statement: Vulkan compute has no thread-block clusters".into(),
+        ),
+        Stmt::Tcgen05St { .. } => Some(
+            "Tcgen05St statement (unpopped 0.128): NVIDIA tensor memory, no Vulkan spelling".into(),
+        ),
+        Stmt::MbarInval { .. } => Some(
+            "mbarrier statement (MbarInval): held, declined by name on the Slang target".into(),
+        ),
         Stmt::TileLoad { .. } | Stmt::TileMma { .. } | Stmt::TileFill { .. } | Stmt::TileStore { .. } | Stmt::TileConvert { .. } => Some(
             "tile statement (TileLoad/TileMma/TileFill/TileStore, unpopped 0.62.0; TileConvert, 0.116.0): declined by name on the Slang target".into(),
         ),

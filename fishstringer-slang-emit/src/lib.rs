@@ -844,7 +844,7 @@ fn param_count(e: &ScalarExpr) -> usize {
         | ScalarExpr::Mul(a, b)
         | ScalarExpr::Div(a, b)
         | ScalarExpr::Binary(_, a, b) => param_count(a).max(param_count(b)),
-        ScalarExpr::Select(c, a, b) | ScalarExpr::Fma(c, a, b) => {
+        ScalarExpr::Select(c, a, b) | ScalarExpr::Fma(c, a, b) | ScalarExpr::IntOp3(_, c, a, b) => {
             param_count(c).max(param_count(a)).max(param_count(b))
         }
         ScalarExpr::Input(_)
