@@ -1,8 +1,8 @@
 # Design note: a device profile for the Slang emitter (ROADMAP row 22)
 
 Status: slice 1 is built as `Slang::lower_kernel_for_device`, over Unpopped's `DeviceLimits` and `check_device_limits`
-(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has five kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang`,
-`qmatvec_q8_0_word.slang` and `qmatvec_q6_k_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
+(0.94.0); slice 2 is built as `Slang::lower_spirv_with_width` (the caller states the width); slice 3 has six kernels, `matmul_tile8.slang`, `qmatvec_q4_0_word.slang`, `matmul_q4_0_tiled_word.slang`,
+`qmatvec_q8_0_word.slang`, `qmatvec_q6_k_word.slang` and `qmatvec_q4_k_word.slang`. Facts are read at `04ef255` (0.24.0) with `unpopped` 0.91.0.
 
 ## What can be tuned today
 
@@ -165,6 +165,26 @@ Median time of the new kernel relative to the old one (first run / second run; b
 | 32000 x 4096 | 0.23 / 0.24 | 0.27 / 0.27 |
 
 The RTX 4070's 32000 row had a wide spread in both runs. Other cards are not measured.
+
+## Q4_K loads, measured (2026-12-16)
+
+Q4_K had no gemv. `qmatvec_q4_k.slang` is a new per-element baseline (one quant byte, one `A` value and the packed
+scale and min per element); `qmatvec_q4_k_word.slang` takes one word of quant bytes (4 low-nibble and the 4 high-nibble
+elements 32 on), loads `A` as two `float4`, and applies `d * sc` and `dmin * m` once per four elements. The baseline is
+checked first: both kernels against an f64 reference written in the bench from ggml's `dequantize_row_q4_K` order,
+random block bytes, `d` and `dmin` in [2^-11, 2^-10). Error over the sum of the terms' magnitudes was at most 2.2e-8 for
+both. `M = 1`; one run, so no repeat spread beyond the IQR ratio (at most 1.11).
+
+Median time of the word kernel relative to the baseline (below 1 is faster):
+
+| N x K | RTX 4070 Laptop (driver 621.47) | Radeon 610M (driver 26.11.2) |
+|---|---|---|
+| 512 x 512 | 0.78 | 0.53 |
+| 4096 x 1024 | 0.41 | 0.28 |
+| 4096 x 4096 | 0.36 | 0.25 |
+
+Absolute baseline at 4096 x 4096: 0.211 ms (4070), 4.69 ms (610M). Other shapes and cards are not measured. The
+bench is outside the repo (`.lane-state/fishstringer-q4-bench/q4kbench`).
 
 ## Limits read from two cards
 
