@@ -4,6 +4,7 @@
 //! Peer/cluster *places* and `devices > 1` are not scanned yet: they need Unpopped variants crates.io lacks.
 
 use unpopped::exec::{Extent, MemorySpace, Scope};
+use unpopped::ir::ReduceOp;
 use unpopped::kernel::{Block, CollectiveKind, KernelFn, ParamKind, Place, Stmt, VoteKind};
 
 /// Every gap decline's reason starts with this, so a consumer can tell "outside the target" from "not taught yet".
@@ -119,8 +120,13 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
         CollectiveKind::Vote(_) => Some(
             "Vote Ballot: HLSL `WaveActiveBallot` returns a `uint4`, the IR's Ballot is one 32-bit mask; not lowered (board 506)".into(),
         ),
-        CollectiveKind::Scan { .. } | CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
-            "Scan/ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
+        // HLSL has `WavePrefixSum` and `WavePrefixProduct` only; any other scan op would be built by hand, which this target does not do.
+        CollectiveKind::Scan { op: ReduceOp::Sum | ReduceOp::Prod, .. } => None,
+        CollectiveKind::Scan { .. } => Some(
+            "Scan collective of an op other than Sum/Prod: HLSL has no prefix intrinsic for it; declined by name on the Slang target".into(),
+        ),
+        CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
+            "ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
         ),
         _ => Some("collective kind not known to this emitter: declined by name".into()),
     }

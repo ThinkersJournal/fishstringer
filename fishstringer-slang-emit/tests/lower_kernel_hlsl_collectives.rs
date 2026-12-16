@@ -121,6 +121,54 @@ fn each_lowered_collective_compiles_for_hlsl_and_is_refused_for_every_other_targ
             kernel(u, C::Reduce(ReduceOp::Xor), Scope::Subgroup, u),
         ),
         (
+            "WavePrefixSum",
+            kernel(
+                f,
+                C::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: true,
+                },
+                Scope::Subgroup,
+                f,
+            ),
+        ),
+        (
+            "WavePrefixSum",
+            kernel(
+                i,
+                C::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: false,
+                },
+                Scope::Subgroup,
+                i,
+            ),
+        ),
+        (
+            "WavePrefixProduct",
+            kernel(
+                u,
+                C::Scan {
+                    op: ReduceOp::Prod,
+                    exclusive: true,
+                },
+                Scope::Subgroup,
+                u,
+            ),
+        ),
+        (
+            "WavePrefixProduct",
+            kernel(
+                f,
+                C::Scan {
+                    op: ReduceOp::Prod,
+                    exclusive: false,
+                },
+                Scope::Subgroup,
+                f,
+            ),
+        ),
+        (
             "WaveActiveAllTrue",
             kernel(f, C::Vote(VoteKind::All), Scope::Subgroup, u),
         ),
@@ -230,9 +278,9 @@ fn each_lowered_collective_compiles_for_hlsl_and_is_refused_for_every_other_targ
         }
         n += 1;
     }
-    assert_eq!(n, 14, "no case was skipped");
+    assert_eq!(n, 18, "no case was skipped");
     // dxc ran on all of them or on none (it is not on PATH): never on some.
-    assert!(dxc_n == 0 || dxc_n == 14, "dxc ran on {dxc_n} of 14");
+    assert!(dxc_n == 0 || dxc_n == 18, "dxc ran on {dxc_n} of 18");
 }
 
 /// A mutant of the emitter: the same text with the guard removed compiles for SPIR-V. This is what the test above would
@@ -333,7 +381,7 @@ fn the_default_lower_kernel_still_declines_what_the_hlsl_entry_lowers() {
 
 /// What stays declined, by name, even on the HLSL entry point.
 #[test]
-fn the_hlsl_entry_still_declines_scan_ballot_float_maxmin_block_scope_and_other_types() {
+fn the_hlsl_entry_still_declines_other_scans_ballot_float_maxmin_block_scope_and_other_types() {
     use CollectiveKind as C;
     let f = ElementKind::F32;
     let u = ElementKind::U32;
@@ -343,13 +391,13 @@ fn the_hlsl_entry_still_declines_scan_ballot_float_maxmin_block_scope_and_other_
             kernel(
                 f,
                 C::Scan {
-                    op: ReduceOp::Sum,
+                    op: ReduceOp::Max,
                     exclusive: false,
                 },
                 sub,
-                f,
+                u,
             ),
-            "Scan",
+            "Scan collective of an op other than Sum/Prod",
         ),
         (kernel(f, C::Vote(VoteKind::Ballot), sub, u), "Ballot"),
         (
@@ -594,4 +642,22 @@ fn the_plain_hlsl_has_no_slang_guard_dxc_reads_it_and_a_consumer_guard_stops_spi
         ran += 1;
     }
     assert!(ran == 0 || ran == 14, "dxc ran on {ran} of 14");
+}
+
+/// An exclusive scan is the prefix intrinsic alone; an inclusive one folds the lane's own value in once more, with the same op.
+#[test]
+fn an_inclusive_scan_joins_the_lanes_own_value_and_an_exclusive_one_does_not() {
+    let scan = |op, exclusive| {
+        let k = kernel(
+            ElementKind::I32,
+            CollectiveKind::Scan { op, exclusive },
+            Scope::Subgroup,
+            ElementKind::I32,
+        );
+        Slang.lower_kernel_hlsl(&k).expect("lowers").source
+    };
+    assert!(scan(ReduceOp::Sum, true).contains("l1 = (int)(WavePrefixSum(l0));"));
+    assert!(scan(ReduceOp::Sum, false).contains("l1 = (int)(WavePrefixSum(l0) + l0);"));
+    assert!(scan(ReduceOp::Prod, true).contains("l1 = (int)(WavePrefixProduct(l0));"));
+    assert!(scan(ReduceOp::Prod, false).contains("l1 = (int)(WavePrefixProduct(l0) * l0);"));
 }

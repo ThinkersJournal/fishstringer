@@ -455,7 +455,7 @@ fn hlsl_wave_size(kernel: &KernelFn) -> Result<u32, LowerError> {
 /// `i + operand`, `Xor` `i ^ operand`, and a lane whose source is outside `0..n` keeps its own value. An unsigned operand is
 /// compared in `uint` so a huge value cannot wrap into range.
 /// Lowered: `Reduce` of Sum/Prod/Max/Min/And/Or/Xor over `I32`/`U32`/`F32` (a float Max/Min declines: HLSL's NaN rule is
-/// UNMEASURED here, and the IR's is NaN-propagating), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
+/// UNMEASURED here, and the IR's is NaN-propagating), `Scan` of Sum/Prod (exclusive: the prefix intrinsic; inclusive: it joined with the lane's own value), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
 fn hlsl_collective(
     kernel: &KernelFn,
     kind: &CollectiveKind,
@@ -530,6 +530,22 @@ fn hlsl_collective(
                 format!("(int){f}((uint)({v}))")
             } else {
                 format!("{f}({v})")
+            }
+        }
+        // The prefix intrinsics are exclusive (lane 0 gets the identity); an inclusive scan folds the lane's own value in once more.
+        CollectiveKind::Scan {
+            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
+            exclusive,
+        } => {
+            let (f, join) = if *op == ReduceOp::Sum {
+                ("WavePrefixSum", "+")
+            } else {
+                ("WavePrefixProduct", "*")
+            };
+            if *exclusive {
+                format!("{f}({v})")
+            } else {
+                format!("{f}({v}) {join} {v}")
             }
         }
         CollectiveKind::Broadcast { lane: l } => format!("WaveReadLaneAt({v}, {})", modn(l)?),
