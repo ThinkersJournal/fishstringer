@@ -1012,6 +1012,18 @@ fn stmts(
                     "the LaneShuffle statement (unpopped 0.128): declined by name",
                 ));
             }
+            Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => {
+                return Err(no(
+                    kernel,
+                    "the LoadLanes/StoreLanes statement (unpopped 0.133): declined by name",
+                ));
+            }
+            Stmt::AtomicCasWeak { .. } => {
+                return Err(no(
+                    kernel,
+                    "the AtomicCasWeak statement (unpopped 0.133): declined by name",
+                ));
+            }
             Stmt::ClusterProxyFence { .. } => {
                 return Err(no(
                     kernel,
@@ -1039,6 +1051,9 @@ fn stmts(
             | Stmt::Tcgen05Cp { .. }
             | Stmt::Tcgen05Ld { .. }
             | Stmt::Tcgen05St { .. }
+            | Stmt::Tcgen05WaitLd
+            | Stmt::Tcgen05WaitSt
+            | Stmt::Tcgen05Fence { .. }
             | Stmt::Tcgen05Alloc { .. }
             | Stmt::Tcgen05Dealloc { .. }
             | Stmt::Tcgen05RelinquishPermit => {
@@ -1074,10 +1089,10 @@ fn stmts(
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
-            Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => {
+            Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } | Stmt::PtrCompare { .. } => {
                 return Err(no(
                     kernel,
-                    "a pointer statement (StorePtr/PtrToInt, unpopped 0.119.0): declined by name",
+                    "a pointer statement (StorePtr/PtrToInt/PtrCompare, unpopped 0.139.0): declined by name",
                 ));
             }
             // Defence in depth, as above: `gaps.rs` declines it first.
@@ -1366,6 +1381,12 @@ fn lower_entry(
                 members.push_str(&format!("    {t} p{i};\n"));
                 block.push((format!("p{i}"), *ty));
                 prologue.push_str(&format!("    {t} l{local} = pb_.p{i};\n"));
+            }
+            ParamKind::Struct { .. } => {
+                return Err(no(
+                    kernel,
+                    "a struct parameter (ParamKind::Struct, unpopped 0.139): declined by name",
+                ));
             }
             _ => return Err(no(kernel, "this kind of parameter")),
         }

@@ -140,6 +140,13 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("TileShape", Gap),
     ("ClusterProxyFence", Gap),
     ("Tcgen05St", Gap),
+    ("LoadLanes", Gap),
+    ("StoreLanes", Gap),
+    ("AtomicCasWeak", Gap),
+    ("PtrCompare", Gap),
+    ("Tcgen05WaitLd", Gap),
+    ("Tcgen05WaitSt", Gap),
+    ("Tcgen05Fence", Gap),
 ];
 
 fn lower(f: &Fixture) -> Result<String, LowerError> {

@@ -129,8 +129,8 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
 fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
     match s {
         Stmt::SetPtr { .. } => Some("SetPtr statement (unpopped 0.70.0): declined by name".into()),
-        Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => {
-            Some("pointer statement (StorePtr/PtrToInt, unpopped 0.119.0): declined by name".into())
+        Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } | Stmt::PtrCompare { .. } => {
+            Some("pointer statement (StorePtr/PtrToInt/PtrCompare, unpopped 0.139.0): declined by name".into())
         }
         // Held: declined by name. A rule for what this target may emit, not a missing feature.
         Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => Some(
@@ -175,8 +175,17 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::LaneShuffle { .. } => Some(
             "LaneShuffle statement (unpopped 0.128): declined by name on the Slang target".into(),
         ),
+        Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => Some(
+            "LoadLanes/StoreLanes statement (unpopped 0.133): declined by name on the Slang target".into(),
+        ),
+        Stmt::AtomicCasWeak { .. } => Some(
+            "AtomicCasWeak statement (unpopped 0.133): declined by name on the Slang target".into(),
+        ),
         Stmt::ClusterProxyFence { .. } => Some(
             "ClusterProxyFence statement: Vulkan compute has no thread-block clusters".into(),
+        ),
+        Stmt::Tcgen05WaitLd | Stmt::Tcgen05WaitSt | Stmt::Tcgen05Fence { .. } => Some(
+            "Tcgen05WaitLd/Tcgen05WaitSt/Tcgen05Fence statement (unpopped 0.139): NVIDIA tensor memory, no Vulkan spelling".into(),
         ),
         Stmt::Tcgen05St { .. } => Some(
             "Tcgen05St statement (unpopped 0.128): NVIDIA tensor memory, no Vulkan spelling".into(),

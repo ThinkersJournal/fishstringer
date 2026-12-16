@@ -4,6 +4,12 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.31.0 — breaking
+
+Take unpopped 0.139.0 (with `unpopped-vocab`, `-convert`, `-cpu-c`). Its new `LoadLanes`, `StoreLanes`, `AtomicCasWeak`, `PtrCompare`, `Tcgen05WaitLd`, `Tcgen05WaitSt` and `Tcgen05Fence` statements decline by name on the Slang target.
+
+— lane: fishstringer
+
 ## 0.30.0 — **BREAKING**: take unpopped 0.128.1; decline its new forms by name
 
 `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` move from 0.119.1 to 0.128.1. Nothing new is

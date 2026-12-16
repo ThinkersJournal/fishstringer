@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `unpopped::launch_cases`, the shared cross-emitter corpus, through `Slang::lower_kernel`: the lowering-and-interface
-//! half and a `slangc` compile. The two cases that decline are listed with their reason. Nothing here runs the kernels, so no result is compared with the oracle's bytes.
+//! half and a `slangc` compile. The cases that decline are listed with their reason. Nothing here runs the kernels, so no result is compared with the oracle's bytes.
 
 use std::process::Command;
 
@@ -10,7 +10,10 @@ use unpopped::kernel_interface::KernelInterface;
 use unpopped::launch_cases::launch_cases;
 
 /// `(case, part of the decline reason)`. `div_f32`: the corpus wants an IEEE-rounded divide or a decline.
-const DECLINED: [(&str, &str); 1] = [("div_f32", "this expression")];
+const DECLINED: [(&str, &str); 2] = [
+    ("div_f32", "this expression"),
+    ("params_block_i32", "a struct parameter"),
+];
 
 #[test]
 fn every_launch_case_lowers_with_the_interface_and_compiles() {
