@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.1 — a half-precision atomic declines by name
+
+An `AtomicRmw` on an `F16` or `Bf16` element (what unpopped 0.143.7 lifts the Baracuda half-precision atomic add helper to) now declines with "a half-precision atomic" instead of the generic "an atomic on this element type". No lowering changes: `vulkaninfo` reports `shaderBufferFloat16AtomicAdd` false on the RTX 4070 Laptop and the Radeon 610M. Pinned by `a_half_precision_atomic_add_declines_by_name`.
+
 ## 0.33.0 — **BREAKING**: subgroup and block `Scan` of Sum/Prod is not supported
 
 `Slang::lower_kernel_hlsl` and `lower_module_hlsl` no longer lower a `Scan` collective at subgroup or block scope: it now declines by name ("Scan collective: not supported on the Slang target"; at block scope, "block-scope collective other than Reduce"). Subgroup `Reduce`, `Shuffle`, `Broadcast`, `Vote` All/Any and block `Reduce` are unchanged. The text of 0.32.0 stays as published. Verified by the collectives tests.
