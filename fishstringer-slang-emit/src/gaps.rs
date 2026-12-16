@@ -190,9 +190,6 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::LaneShuffle { .. } => Some(
             "LaneShuffle statement (unpopped 0.128): declined by name on the Slang target".into(),
         ),
-        Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => Some(
-            "LoadLanes/StoreLanes statement (unpopped 0.133): declined by name on the Slang target".into(),
-        ),
         Stmt::AtomicCasWeak { .. } => Some(
             "AtomicCasWeak statement (unpopped 0.133): declined by name on the Slang target".into(),
         ),

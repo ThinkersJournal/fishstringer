@@ -45,7 +45,7 @@
 //! **16-bit floats (E11).** `F16` is `half`. `Bf16` has no Slang scalar: a buffer element is `uint16_t` (widened by
 //! `bf16_to_f32_`, narrowed by `f32_to_bf16_`, round-to-nearest-even), a local or allocation is a `float` holding a
 //! bf16-representable value, and each `Add`/`Sub`/`Mul` is rounded back (`bf16r_`). Needs `shaderFloat16` and 16-bit
-//! storage (a fidelity note until row E19). 16-bit scalar parameters, packed locals and fp8 decline. Not yet compared
+//! storage (a fidelity note until row E19). 16-bit scalar parameters and fp8 decline; a packed local is a lane array that only `Pack` writes and `Extract` reads (B4). Not yet compared
 //! against the oracle exhaustively: that needs a device.
 //!
 //! **Paged gather (E13).** `I64` is `int64_t` (needs `shaderInt64`) and `Cast` lowers for int to int (`Wrap`) and to
@@ -227,6 +227,16 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         })
     };
     match e {
+        ScalarExpr::Local(i) if packed_lanes(kernel, *i).is_some() => Err(no(
+            kernel,
+            "a packed local used as a whole value (only `Pack` writes one and `Extract` reads one)",
+        )),
+        ScalarExpr::Extract(inner, lane) => match &**inner {
+            ScalarExpr::Local(i) if packed_lanes(kernel, *i).is_some_and(|n| *lane < n) => {
+                Ok(format!("l{i}[{lane}]"))
+            }
+            _ => Err(no(kernel, "an `Extract` of anything but a packed local")),
+        },
         ScalarExpr::Local(i) => Ok(format!("l{i}")),
         ScalarExpr::Const(v) if kernel.compute == ElementKind::F32 => Ok(crate::slang_const(*v)),
         ScalarExpr::Const(v) if kernel.compute == ElementKind::F16 => {
@@ -748,11 +758,18 @@ fn stmts(
     let p = pad(ind);
     for st in &b.0 {
         match st {
+            Stmt::Let { local, init } | Stmt::Assign { local, value: init }
+                if packed_lanes(kernel, *local).is_some() =>
+            {
+                cx.declared.insert(*local);
+                out.push_str(&pack_assign(kernel, *local, init, &p)?);
+            }
             Stmt::Let { local, init } => {
                 cx.declared.insert(*local);
                 out.push_str(&format!("{p}l{local} = {};\n", spell(kernel, init)?));
             }
             Stmt::Load { local, place: pl } => {
+                scalar_only(kernel, *local)?;
                 cx.declared.insert(*local);
                 out.push_str(&format!("{p}l{local} = {};\n", read(kernel, pl)?));
             }
@@ -772,6 +789,7 @@ fn stmts(
                 mask,
                 fill,
             } => {
+                scalar_only(kernel, *local)?;
                 cx.declared.insert(*local);
                 out.push_str(&format!(
                     "{p}if ({}) {{ l{local} = {}; }} else {{ l{local} = {}; }}\n",
@@ -1514,7 +1532,84 @@ pub(crate) fn lower(kernel: &KernelFn, hlsl: Mode) -> Result<GeneratedKernel, Lo
             kernel.name
         ),
     })?;
+    // A masked or strided lane access (`LoadLanes`/`StoreLanes`) is lowered as unpopped rewrites it: one scalar access per lane,
+    // in lane order, a masked one an `if` on that lane's mask (no wider access, no shuffle). The rewrite also resolves aggregate
+    // groups and views, which this target does not lower, so a kernel that has either keeps the old decline.
+    if has_lane_access(&kernel.body) && kernel.groups.is_empty() && kernel.views.is_empty() {
+        let resolved = kernel.resolve_aggregates();
+        return lower_entry(&resolved, None, "", hlsl);
+    }
     lower_entry(kernel, None, "", hlsl)
+}
+
+/// Whether `b` holds a `LoadLanes` or `StoreLanes` (nested blocks included).
+fn has_lane_access(b: &Block) -> bool {
+    b.0.iter().any(|st| match st {
+        Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => true,
+        Stmt::If { then, els, .. } => has_lane_access(then) || has_lane_access(els),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => has_lane_access(body),
+        _ => false,
+    })
+}
+
+/// The lane count of a packed local (2 or more lanes); `None` for a scalar or an undeclared one.
+fn packed_lanes(kernel: &KernelFn, local: u32) -> Option<u8> {
+    kernel
+        .locals
+        .get(local as usize)
+        .map(|d| d.lanes)
+        .filter(|n| *n > 1)
+}
+
+/// The element type of a packed local. A packed `Bf16` lane declines: its rounding after each operation needs the lane's type.
+fn packed_ty(kernel: &KernelFn, local: u32) -> Result<&'static str, LowerError> {
+    let elem = kernel.locals[local as usize].elem;
+    if elem == ElementKind::Bf16 {
+        return Err(no(kernel, "a packed local of Bf16 lanes"));
+    }
+    ctype(kernel, elem)
+}
+
+/// A statement that reads into a local needs a scalar one: a packed local is written only by `Pack`.
+fn scalar_only(kernel: &KernelFn, local: u32) -> Result<(), LowerError> {
+    if packed_lanes(kernel, local).is_some() {
+        return Err(no(
+            kernel,
+            "a load into a packed local (only `Pack` writes one)",
+        ));
+    }
+    Ok(())
+}
+
+/// `local = Pack([..])` as a lane-array write: every lane value is computed first, then stored, so a lane may read the local.
+fn pack_assign(
+    kernel: &KernelFn,
+    local: u32,
+    init: &ScalarExpr,
+    p: &str,
+) -> Result<String, LowerError> {
+    let n = packed_lanes(kernel, local).unwrap_or(0);
+    let ty = packed_ty(kernel, local)?;
+    let ScalarExpr::Pack(lanes) = init else {
+        return Err(no(
+            kernel,
+            "a packed local set from anything but `Pack` (HLSL/Slang lane arrays here are written lane by lane)",
+        ));
+    };
+    if lanes.len() != usize::from(n) {
+        return Err(no(
+            kernel,
+            "a `Pack` whose lane count differs from its local",
+        ));
+    }
+    let vals = lanes
+        .iter()
+        .map(|e| spell(kernel, e).map(|t| format!("({ty})({t})")))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(", ");
+    Ok(format!(
+        "{p}{{ {ty} pk_[{n}] = {{ {vals} }}; for (int j_ = 0; j_ < {n}; j_++) {{ l{local}[j_] = pk_[j_]; }} }}\n"
+    ))
 }
 
 /// The entry kernel, with `prelude` (the callee functions) ahead of the entry point and `mcx` to resolve calls.
@@ -1694,6 +1789,12 @@ fn lower_entry(
     stmts(kernel, &kernel.body, 1, &mut cx, &mut body)?;
     s.insert_str(shared_decl_at, &cx.shared_decl);
     for l in &cx.declared {
+        if let Some(n) = packed_lanes(kernel, *l) {
+            let ty = packed_ty(kernel, *l)?;
+            let zeros = vec![format!("({ty})0"); usize::from(n)].join(", ");
+            s.push_str(&format!("    {ty} l{l}[{n}] = {{ {zeros} }};\n"));
+            continue;
+        }
         let ty = local_ty(kernel, *l)?;
         s.push_str(&format!("    {ty} l{l} = ({ty})0;\n"));
     }
