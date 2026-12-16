@@ -206,3 +206,30 @@ fn add_ftz_is_never_spelled_as_add() {
         other => panic!("expected a decline, got {other:?}"),
     }
 }
+
+/// unpopped 0.143.7 lifts the Baracuda half-precision atomic add helper as an `AtomicRmw` `Add` on an `F16` or `Bf16`
+/// element. Vulkan reports no float16 atomic add on either measured card, so it declines by name, not as "this element type".
+#[test]
+fn a_half_precision_atomic_add_declines_by_name() {
+    for elem in [ElementKind::F16, ElementKind::Bf16] {
+        let mut k = kernel(elem, Scope::Device);
+        k.compute = elem;
+        k.body = Block(vec![Stmt::AtomicRmw {
+            op: AtomicOp::Add,
+            place: buf(1, cu(0)),
+            value: ScalarExpr::Const(1.0),
+            old: None,
+            order: MemoryOrder::Relaxed,
+            scope: Scope::Device,
+        }]);
+        match Slang.lower_kernel(&k) {
+            Err(LowerError::UnsupportedKernel { detail }) => {
+                assert!(
+                    detail.contains("half-precision atomic"),
+                    "{elem:?}: {detail}"
+                );
+            }
+            other => panic!("{elem:?}: expected a decline, got {other:?}"),
+        }
+    }
+}

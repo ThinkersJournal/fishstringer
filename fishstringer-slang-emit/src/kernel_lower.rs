@@ -1491,6 +1491,10 @@ fn atomic_elem(kernel: &KernelFn, p: &Place) -> Result<(), LowerError> {
             kernel,
             "a float atomic (needs VK_EXT_shader_atomic_float, a capability the emitter does not model yet)",
         )),
+        Some(ElementKind::F16 | ElementKind::Bf16) => Err(no(
+            kernel,
+            "a half-precision atomic (F16/Bf16: Vulkan's float16 atomic add is a device feature the emitter does not model yet)",
+        )),
         _ => Err(no(kernel, "an atomic on this element type")),
     }
 }
