@@ -154,10 +154,15 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         // Held: never lowered to a hardware operation on this non-NVIDIA target.
         Stmt::MbarInit { .. }
         | Stmt::MbarArrive { .. }
+        | Stmt::MbarArriveDrop { .. }
         | Stmt::MbarCompleteTx { .. }
         | Stmt::MbarWait { .. }
         | Stmt::CopyBulk { .. } => Some(
-            "mbarrier statement (MbarInit/MbarArrive/MbarCompleteTx/MbarWait/CopyBulk): held, declined by name on the Slang target".into(),
+            "mbarrier statement (MbarInit/MbarArrive/MbarArriveDrop/MbarCompleteTx/MbarWait/CopyBulk): held, declined by name on the Slang target".into(),
+        ),
+        // PrefetchBulk (unpopped 0.143): an NVIDIA-only L2 prefetch hint; no Slang spelling.
+        Stmt::PrefetchBulk { .. } => Some(
+            "PrefetchBulk statement (unpopped 0.143): NVIDIA-only bulk prefetch, declined by name on the Slang target".into(),
         ),
         // CopyUnpack (unpopped 0.58.0): held. It completes on an mbarrier.
         Stmt::CopyUnpack { .. } => Some(

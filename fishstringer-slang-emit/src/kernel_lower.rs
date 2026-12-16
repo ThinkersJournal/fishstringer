@@ -1223,6 +1223,8 @@ fn stmts(
             }
             Stmt::MbarInit { .. }
             | Stmt::MbarArrive { .. }
+            | Stmt::MbarArriveDrop { .. }
+            | Stmt::PrefetchBulk { .. }
             | Stmt::MbarCompleteTx { .. }
             | Stmt::MbarWait { .. }
             | Stmt::CopyBulk { .. }
