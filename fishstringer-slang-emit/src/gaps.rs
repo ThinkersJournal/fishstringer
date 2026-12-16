@@ -195,9 +195,6 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::LaneShuffle { .. } => Some(
             "LaneShuffle statement (unpopped 0.128): declined by name on the Slang target".into(),
         ),
-        Stmt::AtomicCasWeak { .. } => Some(
-            "AtomicCasWeak statement (unpopped 0.133): declined by name on the Slang target".into(),
-        ),
         Stmt::ClusterProxyFence { .. } => Some(
             "ClusterProxyFence statement: Vulkan compute has no thread-block clusters".into(),
         ),
@@ -236,6 +233,7 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         | Stmt::MaskedStore { place, .. }
         | Stmt::AtomicRmw { place, .. }
         | Stmt::AtomicCas { place, .. }
+        | Stmt::AtomicCasWeak { place, .. }
             if place_gap(place).is_some() =>
         {
             place_gap(place)
@@ -244,7 +242,9 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::CopyAsync { dst, src, .. } => place_gap(dst).or_else(|| place_gap(src)),
         Stmt::MulticastLoadReduce { .. } => Some("multicast load-reduce: Vulkan compute has no multimem".into()),
         Stmt::Fence { scope, .. } => scope_gap("fence", *scope),
-        Stmt::AtomicRmw { scope, .. } | Stmt::AtomicCas { scope, .. } => {
+        Stmt::AtomicRmw { scope, .. }
+        | Stmt::AtomicCas { scope, .. }
+        | Stmt::AtomicCasWeak { scope, .. } => {
             scope_gap("atomic", *scope)
         }
         Stmt::Mma { atom, .. } => {

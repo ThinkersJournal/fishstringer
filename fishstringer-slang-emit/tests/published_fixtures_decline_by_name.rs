@@ -144,7 +144,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("Tcgen05St", Gap),
     ("LoadLanes", NotYet),
     ("StoreLanes", NotYet),
-    ("AtomicCasWeak", Gap),
+    ("AtomicCasWeak", Lowers),
     ("PtrCompare", Gap),
     ("Tcgen05WaitLd", Gap),
     ("Tcgen05WaitSt", Gap),

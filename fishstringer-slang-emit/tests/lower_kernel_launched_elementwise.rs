@@ -138,9 +138,10 @@ fn what_is_not_lowered_yet_is_a_named_decline() {
     let mut k = doubler();
     k.body.0[1] = Stmt::Store {
         place: at(1),
-        value: ScalarExpr::Div(
+        value: ScalarExpr::Binary(
+            unpopped::ir::BinaryOp::Min,
             Box::new(ScalarExpr::Local(0)),
-            Box::new(ScalarExpr::Const(2.0)),
+            Box::new(ScalarExpr::Local(0)),
         ),
     };
     let d = decline(&k);
