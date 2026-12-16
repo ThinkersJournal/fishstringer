@@ -4,6 +4,7 @@
 //! Peer/cluster *places* and `devices > 1` are not scanned yet: they need Unpopped variants crates.io lacks.
 
 use unpopped::exec::{Extent, MemorySpace, Scope};
+use unpopped::ir::ReduceOp;
 use unpopped::kernel::{Block, CollectiveKind, KernelFn, ParamKind, Place, Stmt, VoteKind};
 
 /// Every gap decline's reason starts with this, so a consumer can tell "outside the target" from "not taught yet".
@@ -105,9 +106,22 @@ fn block_gap(b: &Block, hlsl: bool) -> Option<String> {
 /// What the HLSL entry points decline about a collective, by name: `None` when `kind` at `scope` is one the HLSL lowering
 /// spells (subgroup `Reduce` of Sum/Prod/Max/Min/And/Or/Xor, `Shuffle`, `Vote` All/Any, `Broadcast`).
 fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
+    if scope == Scope::Block {
+        // E9: only Reduce and a Sum/Prod Scan, derived from the subgroup intrinsics.
+        return match kind {
+            CollectiveKind::Reduce(_)
+            | CollectiveKind::Scan {
+                op: ReduceOp::Sum | ReduceOp::Prod,
+                ..
+            } => None,
+            _ => Some(
+                "block-scope collective other than Reduce or a Sum/Prod Scan (ReduceWith/ScanWith/tuples, Shuffle, Vote, Broadcast): declined by name on the Slang target".into(),
+            ),
+        };
+    }
     if scope != Scope::Subgroup {
         return Some(format!(
-            "collective at {scope:?} scope: only subgroup collectives are lowered, and only for HLSL (board 506); block-scope collectives stay declined"
+            "collective at {scope:?} scope: only subgroup and block collectives are lowered, and only for HLSL (board 506)"
         ));
     }
     match kind {
@@ -119,8 +133,13 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
         CollectiveKind::Vote(_) => Some(
             "Vote Ballot: HLSL `WaveActiveBallot` returns a `uint4`, the IR's Ballot is one 32-bit mask; not lowered (board 506)".into(),
         ),
-        CollectiveKind::Scan { .. } | CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
-            "Scan/ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
+        // HLSL has `WavePrefixSum` and `WavePrefixProduct` only; any other scan op would be built by hand, which this target does not do.
+        CollectiveKind::Scan { op: ReduceOp::Sum | ReduceOp::Prod, .. } => None,
+        CollectiveKind::Scan { .. } => Some(
+            "Scan collective of an op other than Sum/Prod: HLSL has no prefix intrinsic for it; declined by name on the Slang target".into(),
+        ),
+        CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
+            "ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
         ),
         _ => Some("collective kind not known to this emitter: declined by name".into()),
     }
@@ -132,17 +151,18 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } | Stmt::PtrCompare { .. } => {
             Some("pointer statement (StorePtr/PtrToInt/PtrCompare, unpopped 0.139.0): declined by name".into())
         }
-        // Held: declined by name. A rule for what this target may emit, not a missing feature.
-        Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => Some(
-            "async copy statement (CopyAsync/AsyncCommit/AsyncWait): held, declined by name on the Slang target".into(),
-        ),
         // Held: never lowered to a hardware operation on this non-NVIDIA target.
         Stmt::MbarInit { .. }
         | Stmt::MbarArrive { .. }
+        | Stmt::MbarArriveDrop { .. }
         | Stmt::MbarCompleteTx { .. }
         | Stmt::MbarWait { .. }
         | Stmt::CopyBulk { .. } => Some(
-            "mbarrier statement (MbarInit/MbarArrive/MbarCompleteTx/MbarWait/CopyBulk): held, declined by name on the Slang target".into(),
+            "mbarrier statement (MbarInit/MbarArrive/MbarArriveDrop/MbarCompleteTx/MbarWait/CopyBulk): held, declined by name on the Slang target".into(),
+        ),
+        // PrefetchBulk (unpopped 0.143): an NVIDIA-only L2 prefetch hint; no Slang spelling.
+        Stmt::PrefetchBulk { .. } => Some(
+            "PrefetchBulk statement (unpopped 0.143): NVIDIA-only bulk prefetch, declined by name on the Slang target".into(),
         ),
         // CopyUnpack (unpopped 0.58.0): held. It completes on an mbarrier.
         Stmt::CopyUnpack { .. } => Some(
@@ -174,9 +194,6 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         ),
         Stmt::LaneShuffle { .. } => Some(
             "LaneShuffle statement (unpopped 0.128): declined by name on the Slang target".into(),
-        ),
-        Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => Some(
-            "LoadLanes/StoreLanes statement (unpopped 0.133): declined by name on the Slang target".into(),
         ),
         Stmt::ClusterProxyFence { .. } => Some(
             "ClusterProxyFence statement: Vulkan compute has no thread-block clusters".into(),
@@ -221,6 +238,8 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         {
             place_gap(place)
         }
+        // E14 lowers an async copy between local places; a peer, cluster-peer or multicast end stays a named gap (E18).
+        Stmt::CopyAsync { dst, src, .. } => place_gap(dst).or_else(|| place_gap(src)),
         Stmt::MulticastLoadReduce { .. } => Some("multicast load-reduce: Vulkan compute has no multimem".into()),
         Stmt::Fence { scope, .. } => scope_gap("fence", *scope),
         Stmt::AtomicRmw { scope, .. }

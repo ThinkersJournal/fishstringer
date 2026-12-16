@@ -45,7 +45,7 @@
 //! **16-bit floats (E11).** `F16` is `half`. `Bf16` has no Slang scalar: a buffer element is `uint16_t` (widened by
 //! `bf16_to_f32_`, narrowed by `f32_to_bf16_`, round-to-nearest-even), a local or allocation is a `float` holding a
 //! bf16-representable value, and each `Add`/`Sub`/`Mul` is rounded back (`bf16r_`). Needs `shaderFloat16` and 16-bit
-//! storage (a fidelity note until row E19). 16-bit scalar parameters, packed locals and fp8 decline. Not yet compared
+//! storage (a fidelity note until row E19). 16-bit scalar parameters and fp8 decline; a packed local is a lane array that only `Pack` writes and `Extract` reads (B4). Not yet compared
 //! against the oracle exhaustively: that needs a device.
 //!
 //! **Paged gather (E13).** `I64` is `int64_t` (needs `shaderInt64`) and `Cast` lowers for int to int (`Wrap`) and to
@@ -259,6 +259,16 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         })
     };
     match e {
+        ScalarExpr::Local(i) if packed_lanes(kernel, *i).is_some() => Err(no(
+            kernel,
+            "a packed local used as a whole value (only `Pack` writes one and `Extract` reads one)",
+        )),
+        ScalarExpr::Extract(inner, lane) => match &**inner {
+            ScalarExpr::Local(i) if packed_lanes(kernel, *i).is_some_and(|n| *lane < n) => {
+                Ok(format!("l{i}[{lane}]"))
+            }
+            _ => Err(no(kernel, "an `Extract` of anything but a packed local")),
+        },
         ScalarExpr::Local(i) => Ok(format!("l{i}")),
         ScalarExpr::Const(v) if kernel.compute == ElementKind::F32 => Ok(crate::slang_const(*v)),
         ScalarExpr::Const(v) if kernel.compute == ElementKind::F16 => {
@@ -444,6 +454,10 @@ struct Cx {
     /// The subgroup size `n` the launch states (`min == max`), set on an HLSL entry that has a collective: the emitted
     /// `[WaveSize(n)]` makes the device run waves of exactly `n` lanes, so `n` is spelled as a literal in the shuffles.
     wave: Option<u32>,
+    /// Threads in the block (`block` product): a block collective needs it to size its `groupshared` combine array.
+    block_threads: u32,
+    /// Module-scope `groupshared` declarations the statements need (block collectives), inserted ahead of the entry.
+    shared_decl: String,
 }
 
 /// What a call site needs to know about the module: each function's Slang name and whether it returns a value, and each
@@ -499,7 +513,7 @@ fn hlsl_wave_size(kernel: &KernelFn) -> Result<u32, LowerError> {
 /// `i + operand`, `Xor` `i ^ operand`, and a lane whose source is outside `0..n` keeps its own value. An unsigned operand is
 /// compared in `uint` so a huge value cannot wrap into range.
 /// Lowered: `Reduce` of Sum/Prod/Max/Min/And/Or/Xor over `I32`/`U32`/`F32` (a float Max/Min declines: HLSL's NaN rule is
-/// UNMEASURED here, and the IR's is NaN-propagating), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
+/// UNMEASURED here, and the IR's is NaN-propagating), `Scan` of Sum/Prod (exclusive: the prefix intrinsic; inclusive: it joined with the lane's own value), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
 fn hlsl_collective(
     kernel: &KernelFn,
     kind: &CollectiveKind,
@@ -576,6 +590,22 @@ fn hlsl_collective(
                 format!("{f}({v})")
             }
         }
+        // The prefix intrinsics are exclusive (lane 0 gets the identity); an inclusive scan folds the lane's own value in once more.
+        CollectiveKind::Scan {
+            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
+            exclusive,
+        } => {
+            let (f, join) = if *op == ReduceOp::Sum {
+                ("WavePrefixSum", "+")
+            } else {
+                ("WavePrefixProduct", "*")
+            };
+            if *exclusive {
+                format!("{f}({v})")
+            } else {
+                format!("{f}({v}) {join} {v}")
+            }
+        }
         CollectiveKind::Broadcast { lane: l } => format!("WaveReadLaneAt({v}, {})", modn(l)?),
         CollectiveKind::Shuffle { mode, operand } => {
             if *mode == ShuffleMode::Idx {
@@ -621,6 +651,143 @@ fn hlsl_collective(
     ))
 }
 
+/// The HLSL wave intrinsic of a `Reduce` op over `rel` (`I32`/`U32`/`F32`); a float Max/Min declines (the NaN rule is unmeasured).
+fn wave_reduce_fn(
+    kernel: &KernelFn,
+    op: &ReduceOp,
+    rel: ElementKind,
+) -> Result<&'static str, LowerError> {
+    Ok(match (op, is_float_ty(rel)) {
+        (ReduceOp::Sum, _) => "WaveActiveSum",
+        (ReduceOp::Prod, _) => "WaveActiveProduct",
+        (ReduceOp::Max, false) => "WaveActiveMax",
+        (ReduceOp::Min, false) => "WaveActiveMin",
+        (ReduceOp::And, false) => "WaveActiveBitAnd",
+        (ReduceOp::Or, false) => "WaveActiveBitOr",
+        (ReduceOp::Xor, false) => "WaveActiveBitXor",
+        (ReduceOp::Max | ReduceOp::Min, true) => {
+            return Err(no(
+                kernel,
+                "a float Reduce Max/Min collective (NaN rule of the HLSL intrinsic is unmeasured; the IR's is NaN-propagating)",
+            ));
+        }
+        _ => return Err(no(kernel, "this collective Reduce op")),
+    })
+}
+
+/// Block-scope `Reduce` (every op the subgroup form lowers) and `Scan` of Sum/Prod, derived from the subgroup intrinsics
+/// (E9): each subgroup folds with the wave intrinsic, one lane per subgroup writes its subgroup's total to a `groupshared`
+/// array, a plain barrier, every thread folds the totals in subgroup order (left to right), and a second plain barrier lets
+/// the array be reused. Block scope only, two plain barriers, no padding or sizing derived from a bank count. A float
+/// result differs from a device-native tree in rounding (compare within a band). The block must be a whole number of
+/// subgroups of the launch-stated size, and every thread must reach the statement.
+fn hlsl_block_collective(
+    kernel: &KernelFn,
+    kind: &CollectiveKind,
+    value: &ScalarExpr,
+    result: u32,
+    cx: &mut Cx,
+    p: &str,
+) -> Result<String, LowerError> {
+    let Some(n) = cx.wave else {
+        return Err(no(
+            kernel,
+            "a collective with no launch-stated subgroup size (HLSL lowering)",
+        ));
+    };
+    if cx.block_threads == 0 || cx.block_threads % n != 0 {
+        return Err(no(
+            kernel,
+            "a block collective in a block that is not a whole number of subgroups",
+        ));
+    }
+    let nsub = cx.block_threads / n;
+    let rty = local_ty(kernel, result)?;
+    let rel = kernel.locals[result as usize].elem;
+    if !matches!(rel, ElementKind::I32 | ElementKind::U32 | ElementKind::F32) {
+        return Err(no(
+            kernel,
+            "a collective over a value type other than I32/U32/F32 (HLSL lowering)",
+        ));
+    }
+    let v = spell(kernel, value)?;
+    let k = cx.tmp;
+    cx.tmp += 1;
+    let arr = format!("cb{k}_");
+    let join = |op: &ReduceOp, a: &str, b: &str| -> Result<String, LowerError> {
+        Ok(match op {
+            ReduceOp::Sum => format!("({a} + {b})"),
+            ReduceOp::Prod => format!("({a} * {b})"),
+            ReduceOp::Max => format!("max({a}, {b})"),
+            ReduceOp::Min => format!("min({a}, {b})"),
+            ReduceOp::And => format!("({a} & {b})"),
+            ReduceOp::Or => format!("({a} | {b})"),
+            ReduceOp::Xor => format!("({a} ^ {b})"),
+            _ => return Err(no(kernel, "this collective Reduce op")),
+        })
+    };
+    let q = format!("{p}    ");
+    let mut t = String::new();
+    t.push_str(&format!("{q}{rty} x_ = ({rty})({v});\n"));
+    match kind {
+        CollectiveKind::Reduce(op) => {
+            let f = wave_reduce_fn(kernel, op, rel)?;
+            let wave = if rel == ElementKind::I32 && f.starts_with("WaveActiveBit") {
+                format!("(int){f}((uint)(x_))")
+            } else {
+                format!("{f}(x_)")
+            };
+            t.push_str(&format!("{q}{rty} r_ = {wave};\n"));
+            t.push_str(&format!(
+                "{q}if (WaveIsFirstLane()) {{ {arr}[gi_ / {n}u] = r_; }}\n{q}GroupMemoryBarrierWithGroupSync();\n"
+            ));
+            t.push_str(&format!("{q}{rty} c_ = {arr}[0];\n"));
+            t.push_str(&format!(
+                "{q}for (uint i_ = 1; i_ < {nsub}u; i_++) {{ c_ = {}; }}\n",
+                join(op, "c_", &format!("{arr}[i_]"))?
+            ));
+            t.push_str(&format!("{q}l{result} = ({rty})(c_);\n"));
+        }
+        CollectiveKind::Scan {
+            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
+            exclusive,
+        } => {
+            let (pre, tot, ident) = if *op == ReduceOp::Sum {
+                ("WavePrefixSum", "WaveActiveSum", "0")
+            } else {
+                ("WavePrefixProduct", "WaveActiveProduct", "1")
+            };
+            t.push_str(&format!("{q}{rty} pre_ = {pre}(x_);\n"));
+            t.push_str(&format!(
+                "{q}if (WaveGetLaneIndex() == {}u) {{ {arr}[gi_ / {n}u] = {tot}(x_); }}\n{q}GroupMemoryBarrierWithGroupSync();\n",
+                n - 1
+            ));
+            t.push_str(&format!("{q}{rty} off_ = ({rty}){ident};\n"));
+            t.push_str(&format!(
+                "{q}for (uint i_ = 0; i_ < gi_ / {n}u; i_++) {{ off_ = {}; }}\n",
+                join(op, "off_", &format!("{arr}[i_]"))?
+            ));
+            let lane = join(op, "off_", "pre_")?;
+            let all = if *exclusive {
+                lane
+            } else {
+                join(op, &lane, "x_")?
+            };
+            t.push_str(&format!("{q}l{result} = ({rty})({all});\n"));
+        }
+        _ => return Err(no(kernel, "this block collective kind (HLSL lowering)")),
+    }
+    t.push_str(&format!("{q}GroupMemoryBarrierWithGroupSync();\n"));
+    cx.shared_decl.push_str(&format!(
+        "groupshared {rty} {arr}[{nsub}]; // block collective\n"
+    ));
+    Ok(if cx.hlsl == Mode::HlslPlain {
+        format!("{p}{{\n{t}{p}}}\n")
+    } else {
+        format!("{p}__target_switch\n{p}{{\n{p}case hlsl:\n{p}{{\n{t}{p}}}\n{p}    break;\n{p}}}\n")
+    })
+}
+
 fn pad(ind: usize) -> String {
     "    ".repeat(ind)
 }
@@ -635,11 +802,18 @@ fn stmts(
     let p = pad(ind);
     for st in &b.0 {
         match st {
+            Stmt::Let { local, init } | Stmt::Assign { local, value: init }
+                if packed_lanes(kernel, *local).is_some() =>
+            {
+                cx.declared.insert(*local);
+                out.push_str(&pack_assign(kernel, *local, init, &p)?);
+            }
             Stmt::Let { local, init } => {
                 cx.declared.insert(*local);
                 out.push_str(&format!("{p}l{local} = {};\n", spell(kernel, init)?));
             }
             Stmt::Load { local, place: pl } => {
+                scalar_only(kernel, *local)?;
                 cx.declared.insert(*local);
                 out.push_str(&format!("{p}l{local} = {};\n", read(kernel, pl)?));
             }
@@ -659,6 +833,7 @@ fn stmts(
                 mask,
                 fill,
             } => {
+                scalar_only(kernel, *local)?;
                 cx.declared.insert(*local);
                 out.push_str(&format!(
                     "{p}if ({}) {{ l{local} = {}; }} else {{ l{local} = {}; }}\n",
@@ -736,6 +911,49 @@ fn stmts(
             // unpopped 0.64.0 U50: a pure value fact (reads and writes nothing, orders nothing). Omitted, as `unpopped-cpu-c` does;
             // an optimiser-hint lowering is a later row (cluster ruling 2026-11-28). Pinned by `tests/lower_kernel_assume.rs`.
             Stmt::Assume { .. } => {}
+            // An async copy lowered as an ordinary synchronous one: each thread copies its `elems` elements with plain loads and
+            // stores, in order. There is no commit group, completion flag or counter to emit, so `AsyncCommit` and `AsyncWait`
+            // emit nothing (the issuing thread's data has already landed) and the IR's own `Barrier` publishes the tile to the
+            // block. Slang has no async copy, so the overlap of copy and compute is lost: correct, not fast. Elements from `valid`
+            // on are zero-filled. The cache and prefetch hints mean nothing here. Never a runtime choice between two paths.
+            Stmt::CopyAsync {
+                dst,
+                src,
+                elems,
+                valid,
+                ..
+            } => {
+                let step = format!("cp{}_", cx.tmp);
+                cx.tmp += 1;
+                let (d, s) = (
+                    place_at(kernel, dst, Some(&step))?,
+                    place_at(kernel, src, Some(&step))?,
+                );
+                let wide = if is_bf16_buffer(kernel, src) {
+                    format!("bf16_to_f32_({s})")
+                } else {
+                    s
+                };
+                let store = |v: &str| {
+                    if is_bf16_buffer(kernel, dst) {
+                        format!("{d} = f32_to_bf16_({v});")
+                    } else {
+                        format!("{d} = {v};")
+                    }
+                };
+                let body = match valid {
+                    None => store(&wide),
+                    Some(v) => format!(
+                        "if ({step} < ({})) {{ {} }} else {{ {d} = 0; }}",
+                        spell(kernel, v)?,
+                        store(&wide)
+                    ),
+                };
+                out.push_str(&format!(
+                    "{p}for (int {step} = 0; {step} < {elems}; {step}++) {{ {body} }}\n"
+                ));
+            }
+            Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {}
             // unpopped 0.66.0 U55: a scheduling hint means nothing (never a fence or barrier); ignoring it is always correct, and
             // omitted, not lowered. Pinned by `tests/libm_decline.rs`.
             Stmt::ScheduleHint { .. } => {}
@@ -1042,6 +1260,16 @@ fn stmts(
                 kind,
                 value,
                 result,
+                scope: Scope::Block,
+            } if cx.hlsl.is_hlsl() => {
+                cx.declared.insert(*result);
+                let text = hlsl_block_collective(kernel, kind, value, *result, cx, &p)?;
+                out.push_str(&text);
+            }
+            Stmt::Collective {
+                kind,
+                value,
+                result,
                 scope,
             } if cx.hlsl.is_hlsl() => {
                 cx.declared.insert(*result);
@@ -1070,6 +1298,8 @@ fn stmts(
             }
             Stmt::MbarInit { .. }
             | Stmt::MbarArrive { .. }
+            | Stmt::MbarArriveDrop { .. }
+            | Stmt::PrefetchBulk { .. }
             | Stmt::MbarCompleteTx { .. }
             | Stmt::MbarWait { .. }
             | Stmt::CopyBulk { .. }
@@ -1276,13 +1506,10 @@ fn stmts(
                     "a tensor-map statement (CopyTensor/PrefetchTensor/CopyTensorStore/GatherTensor/ScatterTensor/TensorMapReplace/TensorMapFence/TensorMapCopyFence, unpopped 0.112.0): declined by name; NVIDIA only, no Vulkan spelling",
                 ));
             }
-            Stmt::CopyAsync { .. }
-            | Stmt::AsyncCopyArrive { .. }
-            | Stmt::AsyncCommit
-            | Stmt::AsyncWait { .. } => {
+            Stmt::AsyncCopyArrive { .. } => {
                 return Err(no(
                     kernel,
-                    "an async copy statement (held, declined by name on the Slang target)",
+                    "an async-copy arrive statement (AsyncCopyArrive: needs an mbarrier, held, declined by name on the Slang target)",
                 ));
             }
         }
@@ -1332,8 +1559,14 @@ fn write(kernel: &KernelFn, p: &Place, value: &str) -> Result<String, LowerError
 }
 
 fn place(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
+    place_at(kernel, p, None)
+}
+
+/// `place`, `step` elements further on in the flat element order (the `i`th element of a copy).
+fn place_at(kernel: &KernelFn, p: &Place, step: Option<&str>) -> Result<String, LowerError> {
+    let plus = step.map(|t| format!(" + {t}")).unwrap_or_default();
     if let Place::Alloc { alloc, index } = p {
-        return Ok(format!("a{alloc}[{}]", spell(kernel, index)?));
+        return Ok(format!("a{alloc}[{}{plus}]", spell(kernel, index)?));
     }
     let Place::Logical { buffer, coords } = p else {
         // `Place` is `#[non_exhaustive]`, so a residual arm must stay; the byte-addressed places of unpopped 0.57 are
@@ -1359,7 +1592,7 @@ fn place(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
             spell(kernel, c)?
         ));
     }
-    Ok(format!("b{buffer}[{off}]"))
+    Ok(format!("b{buffer}[{off}{plus}]"))
 }
 
 /// Lower `kernel`, or say why not. Callers run the gap scan first.
@@ -1370,7 +1603,84 @@ pub(crate) fn lower(kernel: &KernelFn, hlsl: Mode) -> Result<GeneratedKernel, Lo
             kernel.name
         ),
     })?;
+    // A masked or strided lane access (`LoadLanes`/`StoreLanes`) is lowered as unpopped rewrites it: one scalar access per lane,
+    // in lane order, a masked one an `if` on that lane's mask (no wider access, no shuffle). The rewrite also resolves aggregate
+    // groups and views, which this target does not lower, so a kernel that has either keeps the old decline.
+    if has_lane_access(&kernel.body) && kernel.groups.is_empty() && kernel.views.is_empty() {
+        let resolved = kernel.resolve_aggregates();
+        return lower_entry(&resolved, None, "", hlsl);
+    }
     lower_entry(kernel, None, "", hlsl)
+}
+
+/// Whether `b` holds a `LoadLanes` or `StoreLanes` (nested blocks included).
+fn has_lane_access(b: &Block) -> bool {
+    b.0.iter().any(|st| match st {
+        Stmt::LoadLanes { .. } | Stmt::StoreLanes { .. } => true,
+        Stmt::If { then, els, .. } => has_lane_access(then) || has_lane_access(els),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => has_lane_access(body),
+        _ => false,
+    })
+}
+
+/// The lane count of a packed local (2 or more lanes); `None` for a scalar or an undeclared one.
+fn packed_lanes(kernel: &KernelFn, local: u32) -> Option<u8> {
+    kernel
+        .locals
+        .get(local as usize)
+        .map(|d| d.lanes)
+        .filter(|n| *n > 1)
+}
+
+/// The element type of a packed local. A packed `Bf16` lane declines: its rounding after each operation needs the lane's type.
+fn packed_ty(kernel: &KernelFn, local: u32) -> Result<&'static str, LowerError> {
+    let elem = kernel.locals[local as usize].elem;
+    if elem == ElementKind::Bf16 {
+        return Err(no(kernel, "a packed local of Bf16 lanes"));
+    }
+    ctype(kernel, elem)
+}
+
+/// A statement that reads into a local needs a scalar one: a packed local is written only by `Pack`.
+fn scalar_only(kernel: &KernelFn, local: u32) -> Result<(), LowerError> {
+    if packed_lanes(kernel, local).is_some() {
+        return Err(no(
+            kernel,
+            "a load into a packed local (only `Pack` writes one)",
+        ));
+    }
+    Ok(())
+}
+
+/// `local = Pack([..])` as a lane-array write: every lane value is computed first, then stored, so a lane may read the local.
+fn pack_assign(
+    kernel: &KernelFn,
+    local: u32,
+    init: &ScalarExpr,
+    p: &str,
+) -> Result<String, LowerError> {
+    let n = packed_lanes(kernel, local).unwrap_or(0);
+    let ty = packed_ty(kernel, local)?;
+    let ScalarExpr::Pack(lanes) = init else {
+        return Err(no(
+            kernel,
+            "a packed local set from anything but `Pack` (HLSL/Slang lane arrays here are written lane by lane)",
+        ));
+    };
+    if lanes.len() != usize::from(n) {
+        return Err(no(
+            kernel,
+            "a `Pack` whose lane count differs from its local",
+        ));
+    }
+    let vals = lanes
+        .iter()
+        .map(|e| spell(kernel, e).map(|t| format!("({ty})({t})")))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(", ");
+    Ok(format!(
+        "{p}{{ {ty} pk_[{n}] = {{ {vals} }}; for (int j_ = 0; j_ < {n}; j_++) {{ l{local}[j_] = pk_[j_]; }} }}\n"
+    ))
 }
 
 /// The entry kernel, with `prelude` (the callee functions) ahead of the entry point and `mcx` to resolve calls.
@@ -1530,6 +1840,7 @@ fn lower_entry(
         None
     };
     let wave_attr = wave.map_or_else(String::new, |n| format!("[WaveSize({n})]\n"));
+    let shared_decl_at = s.len();
     s.push_str(prelude);
     s.push_str(&format!(
         "[shader(\"compute\")]\n{wave_attr}[numthreads({bx}, {by}, {bz})]\nvoid {entry}(uint3 tid_ : SV_GroupThreadID, uint3 bid_ : SV_GroupID, uint gi_ : SV_GroupIndex)\n{{\n"
@@ -1542,11 +1853,19 @@ fn lower_entry(
         module: mcx,
         hlsl,
         wave,
+        block_threads: bx.saturating_mul(by).saturating_mul(bz),
         ..Cx::default()
     };
     let mut body = String::new();
     stmts(kernel, &kernel.body, 1, &mut cx, &mut body)?;
+    s.insert_str(shared_decl_at, &cx.shared_decl);
     for l in &cx.declared {
+        if let Some(n) = packed_lanes(kernel, *l) {
+            let ty = packed_ty(kernel, *l)?;
+            let zeros = vec![format!("({ty})0"); usize::from(n)].join(", ");
+            s.push_str(&format!("    {ty} l{l}[{n}] = {{ {zeros} }};\n"));
+            continue;
+        }
         let ty = local_ty(kernel, *l)?;
         s.push_str(&format!("    {ty} l{l} = ({ty})0;\n"));
     }

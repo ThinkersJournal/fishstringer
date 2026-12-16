@@ -121,6 +121,54 @@ fn each_lowered_collective_compiles_for_hlsl_and_is_refused_for_every_other_targ
             kernel(u, C::Reduce(ReduceOp::Xor), Scope::Subgroup, u),
         ),
         (
+            "WavePrefixSum",
+            kernel(
+                f,
+                C::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: true,
+                },
+                Scope::Subgroup,
+                f,
+            ),
+        ),
+        (
+            "WavePrefixSum",
+            kernel(
+                i,
+                C::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: false,
+                },
+                Scope::Subgroup,
+                i,
+            ),
+        ),
+        (
+            "WavePrefixProduct",
+            kernel(
+                u,
+                C::Scan {
+                    op: ReduceOp::Prod,
+                    exclusive: true,
+                },
+                Scope::Subgroup,
+                u,
+            ),
+        ),
+        (
+            "WavePrefixProduct",
+            kernel(
+                f,
+                C::Scan {
+                    op: ReduceOp::Prod,
+                    exclusive: false,
+                },
+                Scope::Subgroup,
+                f,
+            ),
+        ),
+        (
             "WaveActiveAllTrue",
             kernel(f, C::Vote(VoteKind::All), Scope::Subgroup, u),
         ),
@@ -230,9 +278,9 @@ fn each_lowered_collective_compiles_for_hlsl_and_is_refused_for_every_other_targ
         }
         n += 1;
     }
-    assert_eq!(n, 14, "no case was skipped");
+    assert_eq!(n, 18, "no case was skipped");
     // dxc ran on all of them or on none (it is not on PATH): never on some.
-    assert!(dxc_n == 0 || dxc_n == 14, "dxc ran on {dxc_n} of 14");
+    assert!(dxc_n == 0 || dxc_n == 18, "dxc ran on {dxc_n} of 18");
 }
 
 /// A mutant of the emitter: the same text with the guard removed compiles for SPIR-V. This is what the test above would
@@ -333,7 +381,7 @@ fn the_default_lower_kernel_still_declines_what_the_hlsl_entry_lowers() {
 
 /// What stays declined, by name, even on the HLSL entry point.
 #[test]
-fn the_hlsl_entry_still_declines_scan_ballot_float_maxmin_block_scope_and_other_types() {
+fn the_hlsl_entry_still_declines_other_scans_ballot_float_maxmin_block_scope_and_other_types() {
     use CollectiveKind as C;
     let f = ElementKind::F32;
     let u = ElementKind::U32;
@@ -343,13 +391,13 @@ fn the_hlsl_entry_still_declines_scan_ballot_float_maxmin_block_scope_and_other_
             kernel(
                 f,
                 C::Scan {
-                    op: ReduceOp::Sum,
+                    op: ReduceOp::Max,
                     exclusive: false,
                 },
                 sub,
-                f,
+                u,
             ),
-            "Scan",
+            "Scan collective of an op other than Sum/Prod",
         ),
         (kernel(f, C::Vote(VoteKind::Ballot), sub, u), "Ballot"),
         (
@@ -361,8 +409,12 @@ fn the_hlsl_entry_still_declines_scan_ballot_float_maxmin_block_scope_and_other_
             "float Reduce Max/Min",
         ),
         (
-            kernel(f, C::Reduce(ReduceOp::Sum), Scope::Block, f),
-            "Block",
+            kernel(f, C::Vote(VoteKind::All), Scope::Block, u),
+            "block-scope collective other than Reduce or a Sum/Prod Scan",
+        ),
+        (
+            kernel(f, C::Reduce(ReduceOp::Sum), Scope::Warpgroup, f),
+            "only subgroup and block collectives",
         ),
         (
             kernel(
@@ -594,4 +646,166 @@ fn the_plain_hlsl_has_no_slang_guard_dxc_reads_it_and_a_consumer_guard_stops_spi
         ran += 1;
     }
     assert!(ran == 0 || ran == 14, "dxc ran on {ran} of 14");
+}
+
+/// An exclusive scan is the prefix intrinsic alone; an inclusive one folds the lane's own value in once more, with the same op.
+#[test]
+fn an_inclusive_scan_joins_the_lanes_own_value_and_an_exclusive_one_does_not() {
+    let scan = |op, exclusive| {
+        let k = kernel(
+            ElementKind::I32,
+            CollectiveKind::Scan { op, exclusive },
+            Scope::Subgroup,
+            ElementKind::I32,
+        );
+        Slang.lower_kernel_hlsl(&k).expect("lowers").source
+    };
+    assert!(scan(ReduceOp::Sum, true).contains("l1 = (int)(WavePrefixSum(l0));"));
+    assert!(scan(ReduceOp::Sum, false).contains("l1 = (int)(WavePrefixSum(l0) + l0);"));
+    assert!(scan(ReduceOp::Prod, true).contains("l1 = (int)(WavePrefixProduct(l0));"));
+    assert!(scan(ReduceOp::Prod, false).contains("l1 = (int)(WavePrefixProduct(l0) * l0);"));
+}
+
+/// A block of `threads` threads in subgroups of 32 doing a block-scope collective.
+fn block_kernel(threads: u32, kind: CollectiveKind, ty: ElementKind) -> KernelFn {
+    kernel(ty, kind, Scope::Block, ty)
+        .with_launch(LaunchShape::new([threads, 1, 1], [1, 1, 1]).with_subgroup(32, 32))
+}
+
+/// E9: a block `Reduce` or `Scan` is the subgroup intrinsic, a `groupshared` array of one slot per subgroup, and exactly two
+/// plain barriers. It compiles for HLSL (slangc, dxc) and is refused for SPIR-V like every other collective.
+#[test]
+fn block_collectives_are_wave_intrinsics_a_shared_combine_and_two_barriers() {
+    use CollectiveKind as C;
+    let (f, i, u) = (ElementKind::F32, ElementKind::I32, ElementKind::U32);
+    let cases: Vec<(&str, KernelFn)> = vec![
+        (
+            "WaveActiveSum",
+            block_kernel(128, C::Reduce(ReduceOp::Sum), f),
+        ),
+        (
+            "WaveActiveMax",
+            block_kernel(96, C::Reduce(ReduceOp::Max), i),
+        ),
+        (
+            "WaveActiveBitXor",
+            block_kernel(32, C::Reduce(ReduceOp::Xor), i),
+        ),
+        (
+            "WavePrefixSum",
+            block_kernel(
+                128,
+                C::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: true,
+                },
+                u,
+            ),
+        ),
+        (
+            "WavePrefixProduct",
+            block_kernel(
+                64,
+                C::Scan {
+                    op: ReduceOp::Prod,
+                    exclusive: false,
+                },
+                f,
+            ),
+        ),
+    ];
+    let have = slangc_ok();
+    for (intrinsic, k) in &cases {
+        let g = Slang.lower_kernel_hlsl(k).expect("lowers");
+        assert!(g.source.contains(intrinsic), "{intrinsic}:\n{}", g.source);
+        assert_eq!(
+            g.source
+                .matches("GroupMemoryBarrierWithGroupSync();")
+                .count(),
+            2,
+            "{intrinsic}:\n{}",
+            g.source
+        );
+        assert!(g.source.contains("groupshared"), "{}", g.source);
+        assert!(g.source.contains("cb0_["), "{}", g.source);
+        if have {
+            assert!(
+                compiles(&g.source, &g.name, "hlsl"),
+                "{intrinsic}:\n{}",
+                g.source
+            );
+            assert!(
+                !compiles(&g.source, &g.name, "spirv"),
+                "{intrinsic} must not compile for spirv"
+            );
+            if let Some(ok) = dxc_accepts(&g.source, &g.name) {
+                assert!(ok, "{intrinsic}: dxc refused:\n{}", g.source);
+            }
+        }
+    }
+}
+
+/// The combine array has one slot per subgroup, is folded in subgroup order, and two block collectives get two arrays.
+#[test]
+fn the_combine_array_is_sized_by_subgroups_and_folded_in_order() {
+    let g = Slang
+        .lower_kernel_hlsl(&block_kernel(
+            128,
+            CollectiveKind::Reduce(ReduceOp::Sum),
+            ElementKind::I32,
+        ))
+        .expect("lowers");
+    assert!(
+        g.source.contains("groupshared int cb0_[4];"),
+        "{}",
+        g.source
+    );
+    assert!(g.source.contains("cb0_[gi_ / 32u] = r_"), "{}", g.source);
+    assert!(
+        g.source
+            .contains("for (uint i_ = 1; i_ < 4u; i_++) { c_ = (c_ + cb0_[i_]); }"),
+        "{}",
+        g.source
+    );
+    let s = Slang
+        .lower_kernel_hlsl(&block_kernel(
+            64,
+            CollectiveKind::Scan {
+                op: ReduceOp::Sum,
+                exclusive: false,
+            },
+            ElementKind::I32,
+        ))
+        .expect("lowers")
+        .source;
+    assert!(
+        s.contains("for (uint i_ = 0; i_ < gi_ / 32u; i_++) { off_ = (off_ + cb0_[i_]); }"),
+        "{s}"
+    );
+    assert!(s.contains("l1 = (int)(((off_ + pre_) + x_));"), "{s}");
+}
+
+/// A block that is not a whole number of subgroups, other scan ops and a float Max stay declined; the default entry declines too.
+#[test]
+fn block_collectives_decline_what_the_derived_lowering_does_not_cover() {
+    use CollectiveKind as C;
+    let f = ElementKind::F32;
+    let d = |k: &KernelFn| decline(Slang.lower_kernel_hlsl(k));
+    assert!(
+        d(&block_kernel(48, C::Reduce(ReduceOp::Sum), f)).contains("whole number of subgroups")
+    );
+    assert!(
+        d(&block_kernel(
+            64,
+            C::Scan {
+                op: ReduceOp::Max,
+                exclusive: true
+            },
+            ElementKind::U32
+        ))
+        .contains("block-scope collective other than")
+    );
+    assert!(d(&block_kernel(64, C::Reduce(ReduceOp::Max), f)).contains("float Reduce Max/Min"));
+    let plain = decline(Slang.lower_kernel(&block_kernel(64, C::Reduce(ReduceOp::Sum), f)));
+    assert!(plain.contains("collective statement"), "{plain}");
 }
