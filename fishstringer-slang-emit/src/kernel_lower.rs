@@ -400,6 +400,10 @@ struct Cx {
     /// The subgroup size `n` the launch states (`min == max`), set on an HLSL entry that has a collective: the emitted
     /// `[WaveSize(n)]` makes the device run waves of exactly `n` lanes, so `n` is spelled as a literal in the shuffles.
     wave: Option<u32>,
+    /// Threads in the block (`block` product): a block collective needs it to size its `groupshared` combine array.
+    block_threads: u32,
+    /// Module-scope `groupshared` declarations the statements need (block collectives), inserted ahead of the entry.
+    shared_decl: String,
 }
 
 /// What a call site needs to know about the module: each function's Slang name and whether it returns a value, and each
@@ -591,6 +595,143 @@ fn hlsl_collective(
     Ok(format!(
         "{p}__target_switch\n{p}{{\n{p}case hlsl:\n{p}    l{result} = ({rty})({rhs});\n{p}    break;\n{p}}}\n"
     ))
+}
+
+/// The HLSL wave intrinsic of a `Reduce` op over `rel` (`I32`/`U32`/`F32`); a float Max/Min declines (the NaN rule is unmeasured).
+fn wave_reduce_fn(
+    kernel: &KernelFn,
+    op: &ReduceOp,
+    rel: ElementKind,
+) -> Result<&'static str, LowerError> {
+    Ok(match (op, is_float_ty(rel)) {
+        (ReduceOp::Sum, _) => "WaveActiveSum",
+        (ReduceOp::Prod, _) => "WaveActiveProduct",
+        (ReduceOp::Max, false) => "WaveActiveMax",
+        (ReduceOp::Min, false) => "WaveActiveMin",
+        (ReduceOp::And, false) => "WaveActiveBitAnd",
+        (ReduceOp::Or, false) => "WaveActiveBitOr",
+        (ReduceOp::Xor, false) => "WaveActiveBitXor",
+        (ReduceOp::Max | ReduceOp::Min, true) => {
+            return Err(no(
+                kernel,
+                "a float Reduce Max/Min collective (NaN rule of the HLSL intrinsic is unmeasured; the IR's is NaN-propagating)",
+            ));
+        }
+        _ => return Err(no(kernel, "this collective Reduce op")),
+    })
+}
+
+/// Block-scope `Reduce` (every op the subgroup form lowers) and `Scan` of Sum/Prod, derived from the subgroup intrinsics
+/// (E9): each subgroup folds with the wave intrinsic, one lane per subgroup writes its subgroup's total to a `groupshared`
+/// array, a plain barrier, every thread folds the totals in subgroup order (left to right), and a second plain barrier lets
+/// the array be reused. Block scope only, two plain barriers, no padding or sizing derived from a bank count. A float
+/// result differs from a device-native tree in rounding (compare within a band). The block must be a whole number of
+/// subgroups of the launch-stated size, and every thread must reach the statement.
+fn hlsl_block_collective(
+    kernel: &KernelFn,
+    kind: &CollectiveKind,
+    value: &ScalarExpr,
+    result: u32,
+    cx: &mut Cx,
+    p: &str,
+) -> Result<String, LowerError> {
+    let Some(n) = cx.wave else {
+        return Err(no(
+            kernel,
+            "a collective with no launch-stated subgroup size (HLSL lowering)",
+        ));
+    };
+    if cx.block_threads == 0 || cx.block_threads % n != 0 {
+        return Err(no(
+            kernel,
+            "a block collective in a block that is not a whole number of subgroups",
+        ));
+    }
+    let nsub = cx.block_threads / n;
+    let rty = local_ty(kernel, result)?;
+    let rel = kernel.locals[result as usize].elem;
+    if !matches!(rel, ElementKind::I32 | ElementKind::U32 | ElementKind::F32) {
+        return Err(no(
+            kernel,
+            "a collective over a value type other than I32/U32/F32 (HLSL lowering)",
+        ));
+    }
+    let v = spell(kernel, value)?;
+    let k = cx.tmp;
+    cx.tmp += 1;
+    let arr = format!("cb{k}_");
+    let join = |op: &ReduceOp, a: &str, b: &str| -> Result<String, LowerError> {
+        Ok(match op {
+            ReduceOp::Sum => format!("({a} + {b})"),
+            ReduceOp::Prod => format!("({a} * {b})"),
+            ReduceOp::Max => format!("max({a}, {b})"),
+            ReduceOp::Min => format!("min({a}, {b})"),
+            ReduceOp::And => format!("({a} & {b})"),
+            ReduceOp::Or => format!("({a} | {b})"),
+            ReduceOp::Xor => format!("({a} ^ {b})"),
+            _ => return Err(no(kernel, "this collective Reduce op")),
+        })
+    };
+    let q = format!("{p}    ");
+    let mut t = String::new();
+    t.push_str(&format!("{q}{rty} x_ = ({rty})({v});\n"));
+    match kind {
+        CollectiveKind::Reduce(op) => {
+            let f = wave_reduce_fn(kernel, op, rel)?;
+            let wave = if rel == ElementKind::I32 && f.starts_with("WaveActiveBit") {
+                format!("(int){f}((uint)(x_))")
+            } else {
+                format!("{f}(x_)")
+            };
+            t.push_str(&format!("{q}{rty} r_ = {wave};\n"));
+            t.push_str(&format!(
+                "{q}if (WaveIsFirstLane()) {{ {arr}[gi_ / {n}u] = r_; }}\n{q}GroupMemoryBarrierWithGroupSync();\n"
+            ));
+            t.push_str(&format!("{q}{rty} c_ = {arr}[0];\n"));
+            t.push_str(&format!(
+                "{q}for (uint i_ = 1; i_ < {nsub}u; i_++) {{ c_ = {}; }}\n",
+                join(op, "c_", &format!("{arr}[i_]"))?
+            ));
+            t.push_str(&format!("{q}l{result} = ({rty})(c_);\n"));
+        }
+        CollectiveKind::Scan {
+            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
+            exclusive,
+        } => {
+            let (pre, tot, ident) = if *op == ReduceOp::Sum {
+                ("WavePrefixSum", "WaveActiveSum", "0")
+            } else {
+                ("WavePrefixProduct", "WaveActiveProduct", "1")
+            };
+            t.push_str(&format!("{q}{rty} pre_ = {pre}(x_);\n"));
+            t.push_str(&format!(
+                "{q}if (WaveGetLaneIndex() == {}u) {{ {arr}[gi_ / {n}u] = {tot}(x_); }}\n{q}GroupMemoryBarrierWithGroupSync();\n",
+                n - 1
+            ));
+            t.push_str(&format!("{q}{rty} off_ = ({rty}){ident};\n"));
+            t.push_str(&format!(
+                "{q}for (uint i_ = 0; i_ < gi_ / {n}u; i_++) {{ off_ = {}; }}\n",
+                join(op, "off_", &format!("{arr}[i_]"))?
+            ));
+            let lane = join(op, "off_", "pre_")?;
+            let all = if *exclusive {
+                lane
+            } else {
+                join(op, &lane, "x_")?
+            };
+            t.push_str(&format!("{q}l{result} = ({rty})({all});\n"));
+        }
+        _ => return Err(no(kernel, "this block collective kind (HLSL lowering)")),
+    }
+    t.push_str(&format!("{q}GroupMemoryBarrierWithGroupSync();\n"));
+    cx.shared_decl.push_str(&format!(
+        "groupshared {rty} {arr}[{nsub}]; // block collective\n"
+    ));
+    Ok(if cx.hlsl == Mode::HlslPlain {
+        format!("{p}{{\n{t}{p}}}\n")
+    } else {
+        format!("{p}__target_switch\n{p}{{\n{p}case hlsl:\n{p}{{\n{t}{p}}}\n{p}    break;\n{p}}}\n")
+    })
 }
 
 fn pad(ind: usize) -> String {
@@ -1021,6 +1162,16 @@ fn stmts(
                     kernel,
                     "a grid-dependency statement (GridDepWait/GridDepLaunchDependents)",
                 ));
+            }
+            Stmt::Collective {
+                kind,
+                value,
+                result,
+                scope: Scope::Block,
+            } if cx.hlsl.is_hlsl() => {
+                cx.declared.insert(*result);
+                let text = hlsl_block_collective(kernel, kind, value, *result, cx, &p)?;
+                out.push_str(&text);
             }
             Stmt::Collective {
                 kind,
@@ -1523,6 +1674,7 @@ fn lower_entry(
         None
     };
     let wave_attr = wave.map_or_else(String::new, |n| format!("[WaveSize({n})]\n"));
+    let shared_decl_at = s.len();
     s.push_str(prelude);
     s.push_str(&format!(
         "[shader(\"compute\")]\n{wave_attr}[numthreads({bx}, {by}, {bz})]\nvoid {entry}(uint3 tid_ : SV_GroupThreadID, uint3 bid_ : SV_GroupID, uint gi_ : SV_GroupIndex)\n{{\n"
@@ -1535,10 +1687,12 @@ fn lower_entry(
         module: mcx,
         hlsl,
         wave,
+        block_threads: bx.saturating_mul(by).saturating_mul(bz),
         ..Cx::default()
     };
     let mut body = String::new();
     stmts(kernel, &kernel.body, 1, &mut cx, &mut body)?;
+    s.insert_str(shared_decl_at, &cx.shared_decl);
     for l in &cx.declared {
         let ty = local_ty(kernel, *l)?;
         s.push_str(&format!("    {ty} l{l} = ({ty})0;\n"));

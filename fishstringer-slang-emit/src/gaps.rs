@@ -106,9 +106,22 @@ fn block_gap(b: &Block, hlsl: bool) -> Option<String> {
 /// What the HLSL entry points decline about a collective, by name: `None` when `kind` at `scope` is one the HLSL lowering
 /// spells (subgroup `Reduce` of Sum/Prod/Max/Min/And/Or/Xor, `Shuffle`, `Vote` All/Any, `Broadcast`).
 fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
+    if scope == Scope::Block {
+        // E9: only Reduce and a Sum/Prod Scan, derived from the subgroup intrinsics.
+        return match kind {
+            CollectiveKind::Reduce(_)
+            | CollectiveKind::Scan {
+                op: ReduceOp::Sum | ReduceOp::Prod,
+                ..
+            } => None,
+            _ => Some(
+                "block-scope collective other than Reduce or a Sum/Prod Scan (ReduceWith/ScanWith/tuples, Shuffle, Vote, Broadcast): declined by name on the Slang target".into(),
+            ),
+        };
+    }
     if scope != Scope::Subgroup {
         return Some(format!(
-            "collective at {scope:?} scope: only subgroup collectives are lowered, and only for HLSL (board 506); block-scope collectives stay declined"
+            "collective at {scope:?} scope: only subgroup and block collectives are lowered, and only for HLSL (board 506)"
         ));
     }
     match kind {
