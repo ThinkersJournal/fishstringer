@@ -36,6 +36,9 @@ files at the import commit):
   by reading the function against the kernel on 2026-11-07, not by a line-overlap measurement.
 - **Derived (decode order):** `kernels/qmatvec_q6_k_word.slang` is `qmatvec_q6_k.slang` with another K loop, written
   here. It reads the same layout, so the entry above applies to it too; its origin comment is in the file.
+- **Derived:** `kernels/qmatvec_q4_k.slang` and `kernels/qmatvec_q4_k_word.slang` (written here). Their `get_scale_min_k4` is
+  copied from `dequant_q4_km.slang` (the entry above), and the decode order follows `dequantize_row_q4_K`, re-expressed
+  per element in a fused gemv; no other code is copied. Origin comments are in the files.
 - **Not checked by the three-way method above:** `qmatvec_q8_0.slang`, `f64_dd_exp.slangh` and `no_contraction.py`
   (also added in Fuel after the Vulkane copy). An origin-word search (llama, ggml, candle, copyright, derived,
   adapted, based on, URLs) over them found nothing; they are Fuel-authored and carry
