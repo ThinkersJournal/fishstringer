@@ -818,6 +818,37 @@ fn stmts(
                     spell(kernel, desired)?
                 ));
             }
+            // `AtomicCasWeak` (unpopped 0.133) may fail spuriously; a plain `InterlockedCompareExchange` never does, which a
+            // weak contract allows. `stored` is whether the value found was the expected one. Like `AtomicCas`, no memory
+            // order, scope, coherent mark or barrier is spelled (Slang's intrinsic takes none).
+            Stmt::AtomicCasWeak {
+                place: pl,
+                expected,
+                desired,
+                old,
+                stored,
+                ..
+            } => {
+                atomic_elem(kernel, pl)?;
+                let t = ctype(
+                    kernel,
+                    place_elem(kernel, pl).ok_or_else(|| no(kernel, "an atomic on this place"))?,
+                )?;
+                cx.declared.insert(*stored);
+                let keep_old = match old {
+                    Some(l) => {
+                        cx.declared.insert(*l);
+                        format!(" l{l} = cw_o_;")
+                    }
+                    None => String::new(),
+                };
+                out.push_str(&format!(
+                    "{p}{{ {t} cw_e_ = {}; {t} cw_o_; InterlockedCompareExchange({}, cw_e_, {}, cw_o_); l{stored} = (cw_o_ == cw_e_);{keep_old} }}\n",
+                    spell(kernel, expected)?,
+                    place(kernel, pl)?,
+                    spell(kernel, desired)?
+                ));
+            }
             // Route (b) of doc row E15: no cooperative-matrix shape is mapped yet, so a dense `Mma` declines by name. Sparse and
             // block-scaled atoms are target gaps and never get here. Mapping an atom to a `CoopMat` shape needs the device's
             // shape list (row E19) and a device measurement.
@@ -1060,12 +1091,6 @@ fn stmts(
                 return Err(no(
                     kernel,
                     "the LoadLanes/StoreLanes statement (unpopped 0.133): declined by name",
-                ));
-            }
-            Stmt::AtomicCasWeak { .. } => {
-                return Err(no(
-                    kernel,
-                    "the AtomicCasWeak statement (unpopped 0.133): declined by name",
                 ));
             }
             Stmt::ClusterProxyFence { .. } => {
@@ -1567,6 +1592,10 @@ fn local_ty(kernel: &KernelFn, local: u32) -> Result<&'static str, LowerError> {
         .locals
         .get(local as usize)
         .ok_or_else(|| no(kernel, "an undeclared local"))?;
+    // A `Bool` local exists only as the `stored` flag of an `AtomicCasWeak`; no expression reads one yet.
+    if d.elem == ElementKind::Bool && d.lanes == 1 {
+        return Ok("bool");
+    }
     if d.lanes != 1 {
         return Err(no(kernel, "a packed (multi-lane) local"));
     }
