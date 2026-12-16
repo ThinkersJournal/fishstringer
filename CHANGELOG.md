@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.0 — **BREAKING**: subgroup and block `Scan` of Sum/Prod is not supported
+
+`Slang::lower_kernel_hlsl` and `lower_module_hlsl` no longer lower a `Scan` collective at subgroup or block scope: it now declines by name ("Scan collective: not supported on the Slang target"; at block scope, "block-scope collective other than Reduce"). Subgroup `Reduce`, `Shuffle`, `Broadcast`, `Vote` All/Any and block `Reduce` are unchanged. The text of 0.32.0 stays as published. Verified by the collectives tests.
+
 ## 0.32.1 — Q4_K gemv kernels `qmatvec_q4_k` and `qmatvec_q4_k_word` (ROADMAP row 22)
 
 Adds two Slang kernels to `fishstringer-kernels-source`: a per-element Q4_K x F32 gemv baseline and a word-load variant. Both match an f64 reference built from ggml's `dequantize_row_q4_K` order (error over magnitude at most 2.2e-8). On the RTX 4070 Laptop (621.47) the word kernel takes 0.36 of the baseline's time at 4096 x 4096, on the Radeon 610M 0.25; measurements are in `docs/design-device-profile.md`. The parse corpus is now 156 kernels (61 residue, 95 unrecognized, 0 accepted).

@@ -4,7 +4,6 @@
 //! Peer/cluster *places* and `devices > 1` are not scanned yet: they need Unpopped variants crates.io lacks.
 
 use unpopped::exec::{Extent, MemorySpace, Scope};
-use unpopped::ir::ReduceOp;
 use unpopped::kernel::{Block, CollectiveKind, KernelFn, ParamKind, Place, Stmt, VoteKind};
 
 /// Every gap decline's reason starts with this, so a consumer can tell "outside the target" from "not taught yet".
@@ -107,15 +106,11 @@ fn block_gap(b: &Block, hlsl: bool) -> Option<String> {
 /// spells (subgroup `Reduce` of Sum/Prod/Max/Min/And/Or/Xor, `Shuffle`, `Vote` All/Any, `Broadcast`).
 fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
     if scope == Scope::Block {
-        // E9: only Reduce and a Sum/Prod Scan, derived from the subgroup intrinsics.
+        // E9: only Reduce, derived from the subgroup intrinsics.
         return match kind {
-            CollectiveKind::Reduce(_)
-            | CollectiveKind::Scan {
-                op: ReduceOp::Sum | ReduceOp::Prod,
-                ..
-            } => None,
+            CollectiveKind::Reduce(_) => None,
             _ => Some(
-                "block-scope collective other than Reduce or a Sum/Prod Scan (ReduceWith/ScanWith/tuples, Shuffle, Vote, Broadcast): declined by name on the Slang target".into(),
+                "block-scope collective other than Reduce (Scan, ReduceWith/ScanWith/tuples, Shuffle, Vote, Broadcast): declined by name on the Slang target".into(),
             ),
         };
     }
@@ -133,10 +128,8 @@ fn hlsl_collective_gap(kind: &CollectiveKind, scope: Scope) -> Option<String> {
         CollectiveKind::Vote(_) => Some(
             "Vote Ballot: HLSL `WaveActiveBallot` returns a `uint4`, the IR's Ballot is one 32-bit mask; not lowered (board 506)".into(),
         ),
-        // HLSL has `WavePrefixSum` and `WavePrefixProduct` only; any other scan op would be built by hand, which this target does not do.
-        CollectiveKind::Scan { op: ReduceOp::Sum | ReduceOp::Prod, .. } => None,
         CollectiveKind::Scan { .. } => Some(
-            "Scan collective of an op other than Sum/Prod: HLSL has no prefix intrinsic for it; declined by name on the Slang target".into(),
+            "Scan collective: not supported on the Slang target".into(),
         ),
         CollectiveKind::ReduceWith { .. } | CollectiveKind::ScanWith { .. } => Some(
             "ReduceWith/ScanWith collective: held, declined by name on the Slang target".into(),
