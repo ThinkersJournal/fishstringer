@@ -1,0 +1,3 @@
+kind: `mma_fragment_ids` and `mma_fragment_table`: the fragment map of a dense `Mma` atom
+---
+`fishstringer-slang-emit` gains two functions that read an `MmaAtom`'s own layout (`MmaAtom::id`) and return, for the A, B and C/D operands, the logical column-major id of every lane's fragment value, as a vector or as a Slang `static const uint` table. A cooperative-matrix lowering will need the table to move the 32 lanes' fragments through a `groupshared` tile; no `Mma` lowers yet, and a dense `Mma` still declines by name. Verified on the CPU: every operand's map is a bijection onto its matrix, scatter then gather returns each lane's fragment, and the accumulator map equals the documented m16n8 layout (five tests in `tests/mma_fragment_addressing.rs`).
