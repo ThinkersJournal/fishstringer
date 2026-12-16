@@ -132,10 +132,6 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } | Stmt::PtrCompare { .. } => {
             Some("pointer statement (StorePtr/PtrToInt/PtrCompare, unpopped 0.139.0): declined by name".into())
         }
-        // Held: declined by name. A rule for what this target may emit, not a missing feature.
-        Stmt::CopyAsync { .. } | Stmt::AsyncCommit | Stmt::AsyncWait { .. } => Some(
-            "async copy statement (CopyAsync/AsyncCommit/AsyncWait): held, declined by name on the Slang target".into(),
-        ),
         // Held: never lowered to a hardware operation on this non-NVIDIA target.
         Stmt::MbarInit { .. }
         | Stmt::MbarArrive { .. }
@@ -223,6 +219,8 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         {
             place_gap(place)
         }
+        // E14 lowers an async copy between local places; a peer, cluster-peer or multicast end stays a named gap (E18).
+        Stmt::CopyAsync { dst, src, .. } => place_gap(dst).or_else(|| place_gap(src)),
         Stmt::MulticastLoadReduce { .. } => Some("multicast load-reduce: Vulkan compute has no multimem".into()),
         Stmt::Fence { scope, .. } => scope_gap("fence", *scope),
         Stmt::AtomicRmw { scope, .. } | Stmt::AtomicCas { scope, .. } => {

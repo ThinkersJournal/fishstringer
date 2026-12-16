@@ -692,6 +692,49 @@ fn stmts(
             // unpopped 0.64.0 U50: a pure value fact (reads and writes nothing, orders nothing). Omitted, as `unpopped-cpu-c` does;
             // an optimiser-hint lowering is a later row (cluster ruling 2026-11-28). Pinned by `tests/lower_kernel_assume.rs`.
             Stmt::Assume { .. } => {}
+            // An async copy lowered as an ordinary synchronous one: each thread copies its `elems` elements with plain loads and
+            // stores, in order. There is no commit group, completion flag or counter to emit, so `AsyncCommit` and `AsyncWait`
+            // emit nothing (the issuing thread's data has already landed) and the IR's own `Barrier` publishes the tile to the
+            // block. Slang has no async copy, so the overlap of copy and compute is lost: correct, not fast. Elements from `valid`
+            // on are zero-filled. The cache and prefetch hints mean nothing here. Never a runtime choice between two paths.
+            Stmt::CopyAsync {
+                dst,
+                src,
+                elems,
+                valid,
+                ..
+            } => {
+                let step = format!("cp{}_", cx.tmp);
+                cx.tmp += 1;
+                let (d, s) = (
+                    place_at(kernel, dst, Some(&step))?,
+                    place_at(kernel, src, Some(&step))?,
+                );
+                let wide = if is_bf16_buffer(kernel, src) {
+                    format!("bf16_to_f32_({s})")
+                } else {
+                    s
+                };
+                let store = |v: &str| {
+                    if is_bf16_buffer(kernel, dst) {
+                        format!("{d} = f32_to_bf16_({v});")
+                    } else {
+                        format!("{d} = {v};")
+                    }
+                };
+                let body = match valid {
+                    None => store(&wide),
+                    Some(v) => format!(
+                        "if ({step} < ({})) {{ {} }} else {{ {d} = 0; }}",
+                        spell(kernel, v)?,
+                        store(&wide)
+                    ),
+                };
+                out.push_str(&format!(
+                    "{p}for (int {step} = 0; {step} < {elems}; {step}++) {{ {body} }}\n"
+                ));
+            }
+            Stmt::AsyncCommit | Stmt::AsyncWait { .. } => {}
             // unpopped 0.66.0 U55: a scheduling hint means nothing (never a fence or barrier); ignoring it is always correct, and
             // omitted, not lowered. Pinned by `tests/libm_decline.rs`.
             Stmt::ScheduleHint { .. } => {}
@@ -1207,13 +1250,10 @@ fn stmts(
                     "a tensor-map statement (CopyTensor/PrefetchTensor/CopyTensorStore/GatherTensor/ScatterTensor/TensorMapReplace/TensorMapFence/TensorMapCopyFence, unpopped 0.112.0): declined by name; NVIDIA only, no Vulkan spelling",
                 ));
             }
-            Stmt::CopyAsync { .. }
-            | Stmt::AsyncCopyArrive { .. }
-            | Stmt::AsyncCommit
-            | Stmt::AsyncWait { .. } => {
+            Stmt::AsyncCopyArrive { .. } => {
                 return Err(no(
                     kernel,
-                    "an async copy statement (held, declined by name on the Slang target)",
+                    "an async-copy arrive statement (AsyncCopyArrive: needs an mbarrier, held, declined by name on the Slang target)",
                 ));
             }
         }
@@ -1263,8 +1303,14 @@ fn write(kernel: &KernelFn, p: &Place, value: &str) -> Result<String, LowerError
 }
 
 fn place(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
+    place_at(kernel, p, None)
+}
+
+/// `place`, `step` elements further on in the flat element order (the `i`th element of a copy).
+fn place_at(kernel: &KernelFn, p: &Place, step: Option<&str>) -> Result<String, LowerError> {
+    let plus = step.map(|t| format!(" + {t}")).unwrap_or_default();
     if let Place::Alloc { alloc, index } = p {
-        return Ok(format!("a{alloc}[{}]", spell(kernel, index)?));
+        return Ok(format!("a{alloc}[{}{plus}]", spell(kernel, index)?));
     }
     let Place::Logical { buffer, coords } = p else {
         // `Place` is `#[non_exhaustive]`, so a residual arm must stay; the byte-addressed places of unpopped 0.57 are
@@ -1290,7 +1336,7 @@ fn place(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
             spell(kernel, c)?
         ));
     }
-    Ok(format!("b{buffer}[{off}]"))
+    Ok(format!("b{buffer}[{off}{plus}]"))
 }
 
 /// Lower `kernel`, or say why not. Callers run the gap scan first.

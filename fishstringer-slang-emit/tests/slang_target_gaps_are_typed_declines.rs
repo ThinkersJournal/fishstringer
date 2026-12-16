@@ -73,12 +73,12 @@ fn a_block_barrier_is_not_a_gap() {
 }
 
 #[test]
-fn the_held_async_statements_decline_by_name() {
+fn a_commit_and_a_wait_are_no_longer_gaps() {
+    // E14: both lower (to nothing); only a kernel with no launch declines, and not with the gap prefix.
     for st in [Stmt::AsyncCommit, Stmt::AsyncWait { pending: 0 }] {
         let mut k = empty();
         k.body.0.push(st);
-        gap(&k, "async copy statement");
-        gap(&k, "held");
+        assert!(!decline(&k).starts_with(GAP_PREFIX));
     }
 }
 
@@ -173,7 +173,7 @@ fn a_cluster_scope_fence_and_atomic_decline() {
 }
 
 #[test]
-fn a_copy_async_into_a_peer_place_declines_as_the_async_gap() {
+fn a_copy_async_into_a_peer_place_still_declines_as_a_gap() {
     use unpopped::kernel::Place;
     let mut k = empty();
     k.body.0.push(Stmt::CopyAsync {
