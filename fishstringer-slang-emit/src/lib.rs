@@ -72,7 +72,9 @@
 
 mod gaps;
 mod kernel_lower;
+mod mma_fragments;
 pub use gaps::GAP_PREFIX;
+pub use mma_fragments::{mma_fragment_ids, mma_fragment_table};
 
 use std::num::NonZeroU32;
 

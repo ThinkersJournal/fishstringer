@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.2 — `mma_fragment_ids` and `mma_fragment_table`: the fragment map of a dense `Mma` atom
+
+`fishstringer-slang-emit` gains two functions that read an `MmaAtom`'s own layout (`MmaAtom::id`) and return, for the A, B and C/D operands, the logical column-major id of every lane's fragment value, as a vector or as a Slang `static const uint` table. A cooperative-matrix lowering will need the table to move the 32 lanes' fragments through a `groupshared` tile; no `Mma` lowers yet, and a dense `Mma` still declines by name. Verified on the CPU: every operand's map is a bijection onto its matrix, scatter then gather returns each lane's fragment, and the accumulator map equals the documented m16n8 layout (five tests in `tests/mma_fragment_addressing.rs`).
+
 ## 0.33.1 — a half-precision atomic declines by name
 
 An `AtomicRmw` on an `F16` or `Bf16` element (what unpopped 0.143.7 lifts the Baracuda half-precision atomic add helper to) now declines with "a half-precision atomic" instead of the generic "an atomic on this element type". No lowering changes: `vulkaninfo` reports `shaderBufferFloat16AtomicAdd` false on the RTX 4070 Laptop and the Radeon 610M. Pinned by `a_half_precision_atomic_add_declines_by_name`.
