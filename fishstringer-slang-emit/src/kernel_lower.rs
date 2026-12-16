@@ -128,7 +128,10 @@ fn expr_ty(kernel: &KernelFn, e: &ScalarExpr) -> Option<ElementKind> {
         ScalarExpr::ConstInt(_, ek) => Some(*ek),
         ScalarExpr::Exec(_) => Some(ElementKind::U32),
         ScalarExpr::Cast(_, spec) => Some(spec.to),
-        ScalarExpr::Add(a, _) | ScalarExpr::Sub(a, _) | ScalarExpr::Mul(a, _) => expr_ty(kernel, a),
+        ScalarExpr::Add(a, _)
+        | ScalarExpr::Sub(a, _)
+        | ScalarExpr::Mul(a, _)
+        | ScalarExpr::Div(a, _) => expr_ty(kernel, a),
         ScalarExpr::Unary(UnaryOp::Abs, a) => expr_ty(kernel, a),
         ScalarExpr::Binary(BinaryOp::Min | BinaryOp::Max, a, _) => expr_ty(kernel, a),
         _ => None,
@@ -177,6 +180,35 @@ uint16_t f32_to_bf16_(float f)
     return (uint16_t)((b + 0x7fffu + ((b >> 16) & 1u)) >> 16);
 }
 float bf16r_(float f) { return bf16_to_f32_(f32_to_bf16_(f)); }
+";
+
+/// A correctly rounded `float` divide from floating-point operations only: a reciprocal seed, one fused Newton step,
+/// the quotient, then two fused residual corrections. Where both operands and the quotient are finite and between 2^-100
+/// and 2^100 in magnitude (so the reciprocal, the quotient and the residual stay normal) it matches IEEE
+/// round-to-nearest-even; NaN, zero and infinity operands are spelled out by hand (a plain `/` gave NaN for infinity over the largest finite
+/// float on an RTX 4070 Laptop); every other finite operand pair outside that range is the plain `/`, whose rounding Vulkan
+/// leaves 2.5 ULP wide and whose subnormal results a device may flush. Emitted only into a
+/// kernel that divides.
+const DIV_F32_HELPER: &str = "float div_f32_(float a, float b)
+{
+    uint sg = (asuint(a) ^ asuint(b)) & 0x80000000u;
+    if (isnan(a) || isnan(b) || (isinf(a) && isinf(b)) || (a == 0.0f && b == 0.0f)) { return asfloat(0x7fc00000u); }
+    if (isinf(a) || b == 0.0f) { return asfloat(sg | 0x7f800000u); }
+    if (isinf(b) || a == 0.0f) { return asfloat(sg); }
+    float aa = abs(a);
+    float ab = abs(b);
+    if (!(aa >= 7.888609e-31f && aa <= 1.2676506e30f && ab >= 7.888609e-31f && ab <= 1.2676506e30f)) { return a / b; }
+    float y = 1.0f / b;
+    float q = a * y;
+    if (!(abs(q) >= 7.888609e-31f && abs(q) <= 1.2676506e30f)) { return a / b; }
+    float e = fma(-b, y, 1.0f);
+    y = fma(y, e, y);
+    q = a * y;
+    float r = fma(-b, q, a);
+    q = fma(r, y, q);
+    r = fma(-b, q, a);
+    return fma(r, y, q);
+}
 ";
 
 fn axis(a: u8) -> Option<&'static str> {
@@ -291,6 +323,18 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         ScalarExpr::Add(a, b) => arith(a, "+", b),
         ScalarExpr::Sub(a, b) => arith(a, "-", b),
         ScalarExpr::Mul(a, b) => arith(a, "*", b),
+        // F32 only: a correctly rounded divide built from floating-point operations (`DIV_F32_HELPER`), because a plain `/`
+        // is SPIR-V OpFDiv, which Vulkan lets be 2.5 ULP off (measured 1 ULP on an RTX 4070 Laptop). Other types decline.
+        ScalarExpr::Div(a, b)
+            if expr_ty(kernel, a) == Some(ElementKind::F32)
+                && expr_ty(kernel, b) == Some(ElementKind::F32) =>
+        {
+            Ok(format!(
+                "div_f32_({}, {})",
+                spell(kernel, a)?,
+                spell(kernel, b)?
+            ))
+        }
         // Integer Min/Max are exact (`min`/`max` of two I32 or two U32); a float one declines by name: the NaN rule of the
         // HLSL intrinsic is unmeasured (the same reason as a float Reduce Max/Min).
         ScalarExpr::Binary(op @ (BinaryOp::Min | BinaryOp::Max), a, b) => {
@@ -1509,6 +1553,11 @@ fn lower_entry(
     }
     for n in needs {
         iface = iface.with_requires(n);
+    }
+    // The divide helper goes ahead of the entry, after the header comment, and only where a divide is spelled.
+    if s.contains("div_f32_(") {
+        let at = s.find('\n').map_or(0, |i| i + 1);
+        s.insert_str(at, DIV_F32_HELPER);
     }
     Ok(GeneratedKernel::new(entry, s).with_interface(iface))
 }
