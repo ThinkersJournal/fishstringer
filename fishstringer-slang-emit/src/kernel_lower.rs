@@ -513,7 +513,7 @@ fn hlsl_wave_size(kernel: &KernelFn) -> Result<u32, LowerError> {
 /// `i + operand`, `Xor` `i ^ operand`, and a lane whose source is outside `0..n` keeps its own value. An unsigned operand is
 /// compared in `uint` so a huge value cannot wrap into range.
 /// Lowered: `Reduce` of Sum/Prod/Max/Min/And/Or/Xor over `I32`/`U32`/`F32` (a float Max/Min declines: HLSL's NaN rule is
-/// UNMEASURED here, and the IR's is NaN-propagating), `Scan` of Sum/Prod (exclusive: the prefix intrinsic; inclusive: it joined with the lane's own value), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
+/// UNMEASURED here, and the IR's is NaN-propagating), `Shuffle`, `Vote` All/Any (a `U32` 0/1), `Broadcast`.
 fn hlsl_collective(
     kernel: &KernelFn,
     kind: &CollectiveKind,
@@ -590,22 +590,6 @@ fn hlsl_collective(
                 format!("{f}({v})")
             }
         }
-        // The prefix intrinsics are exclusive (lane 0 gets the identity); an inclusive scan folds the lane's own value in once more.
-        CollectiveKind::Scan {
-            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
-            exclusive,
-        } => {
-            let (f, join) = if *op == ReduceOp::Sum {
-                ("WavePrefixSum", "+")
-            } else {
-                ("WavePrefixProduct", "*")
-            };
-            if *exclusive {
-                format!("{f}({v})")
-            } else {
-                format!("{f}({v}) {join} {v}")
-            }
-        }
         CollectiveKind::Broadcast { lane: l } => format!("WaveReadLaneAt({v}, {})", modn(l)?),
         CollectiveKind::Shuffle { mode, operand } => {
             if *mode == ShuffleMode::Idx {
@@ -675,7 +659,7 @@ fn wave_reduce_fn(
     })
 }
 
-/// Block-scope `Reduce` (every op the subgroup form lowers) and `Scan` of Sum/Prod, derived from the subgroup intrinsics
+/// Block-scope `Reduce` (every op the subgroup form lowers), derived from the subgroup intrinsics
 /// (E9): each subgroup folds with the wave intrinsic, one lane per subgroup writes its subgroup's total to a `groupshared`
 /// array, a plain barrier, every thread folds the totals in subgroup order (left to right), and a second plain barrier lets
 /// the array be reused. Block scope only, two plain barriers, no padding or sizing derived from a bank count. A float
@@ -747,33 +731,6 @@ fn hlsl_block_collective(
                 join(op, "c_", &format!("{arr}[i_]"))?
             ));
             t.push_str(&format!("{q}l{result} = ({rty})(c_);\n"));
-        }
-        CollectiveKind::Scan {
-            op: op @ (ReduceOp::Sum | ReduceOp::Prod),
-            exclusive,
-        } => {
-            let (pre, tot, ident) = if *op == ReduceOp::Sum {
-                ("WavePrefixSum", "WaveActiveSum", "0")
-            } else {
-                ("WavePrefixProduct", "WaveActiveProduct", "1")
-            };
-            t.push_str(&format!("{q}{rty} pre_ = {pre}(x_);\n"));
-            t.push_str(&format!(
-                "{q}if (WaveGetLaneIndex() == {}u) {{ {arr}[gi_ / {n}u] = {tot}(x_); }}\n{q}GroupMemoryBarrierWithGroupSync();\n",
-                n - 1
-            ));
-            t.push_str(&format!("{q}{rty} off_ = ({rty}){ident};\n"));
-            t.push_str(&format!(
-                "{q}for (uint i_ = 0; i_ < gi_ / {n}u; i_++) {{ off_ = {}; }}\n",
-                join(op, "off_", &format!("{arr}[i_]"))?
-            ));
-            let lane = join(op, "off_", "pre_")?;
-            let all = if *exclusive {
-                lane
-            } else {
-                join(op, &lane, "x_")?
-            };
-            t.push_str(&format!("{q}l{result} = ({rty})({all});\n"));
         }
         _ => return Err(no(kernel, "this block collective kind (HLSL lowering)")),
     }

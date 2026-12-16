@@ -357,7 +357,7 @@ impl Slang {
     /// [`Backend::lower_kernel`] for an **HLSL** consumer (board 506): a `Subgroup`-scope
     /// `Collective` lowers to HLSL wave intrinsics instead of declining. Lowered: `Reduce` of Sum/Prod/Max/Min/And/Or/Xor
     /// over `I32`/`U32`/`F32` (float Max/Min decline: unmeasured NaN rule), `Shuffle` (all four modes), `Vote` All/Any, and
-    /// `Broadcast`. Still declined by name: `Scan`, `ReduceWith`/`ScanWith`, `CollectiveTuple`, `Vote` Ballot and every
+    /// `Broadcast`. Still declined by name: `Scan` (not supported), `ReduceWith`/`ScanWith`, `CollectiveTuple`, `Vote` Ballot and every
     /// collective at `Block` scope.
     ///
     /// **HLSL only.** The emitted text is target-agnostic Slang, so each collective sits in a `__target_switch` with
