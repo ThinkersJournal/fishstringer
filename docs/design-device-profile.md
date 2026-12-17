@@ -206,6 +206,14 @@ Tesla P40, Arc A770 and Radeon VII / MI50 are not measured.
 bytes**. That is over the 610M's 32768 and under the 4070's 49152. This is from the declarations; the kernel was not run
 on either card. Fuel does not route this kernel today (ROADMAP row 21).
 
+`flash_attention_lowmem.slang` is the same kernel with the V tile in the K tile's storage (V is loaded after the scores are
+written and one more barrier separates the two): **25728 bytes**, under both limits. Measured 2026-12-17 on the RTX 4070
+Laptop (driver 621.47) and the Radeon 610M (0x800161), 11 cases (Sk from 16 to 2048, causal, ALiBi, sliding window,
+softcap, batch 2, GQA, head dim 64 to 128): its output is bit-identical to `flash_attention.slang`'s in every case on both
+cards, and both are within 2.1e-7 of an f64 reference. The `.spv` is `flash_attention_lowmem.spv` (15316 bytes with
+`slangc` 2026.8); a consumer picks it by the device's shared-memory limit. The extra barrier is pinned by
+`kernels/test_flash_attention_lowmem.py`; the device does not show its removal, so the source test is the guard.
+
 ## Answers (2026-12-10, relayed by the kernel cluster PM; read, not run)
 
 - **Fuel** (at `15552ed4e`): wants slice 1's typed decline, since it checks none of these limits itself; slices 2 and 3
