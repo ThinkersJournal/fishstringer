@@ -1024,17 +1024,85 @@ fn stmts(
                     spell(kernel, desired)?
                 ));
             }
-            // Route (b) of doc row E15: no cooperative-matrix shape is mapped yet, so a dense `Mma` declines by name. Sparse and
-            // block-scaled atoms are target gaps and never get here. Mapping an atom to a `CoopMat` shape needs the device's
-            // shape list (row E19) and a device measurement.
-            Stmt::Mma { atom, .. } => {
-                return Err(LowerError::UnsupportedKernel {
-                    detail: format!(
-                        "slang: Mma: no cooperative-matrix shape for this atom `{}` (kernel `{}`)",
-                        atom.name(),
-                        kernel.name
-                    ),
-                });
+            // E15. A dense f16-in, f32-accumulate `m16n8k16` atom on a 32-thread block lowers through a 16x16x16 subgroup
+            // cooperative matrix: the fragments go through `groupshared` tiles by the atom's own id maps, B is padded with zero
+            // columns to 16 x 16, and the padding half of D is never read. Every other atom declines by name (sparse and
+            // block-scaled atoms are target gaps and never get here).
+            Stmt::Mma {
+                atom, a, b, c, d, ..
+            } => {
+                let (ta, tb, tacc) = atom.dtypes();
+                let dense_f16 = ta == ElementKind::F16
+                    && tb == ElementKind::F16
+                    && tacc == ElementKind::F32
+                    && atom.dims(0) == (16, 16)
+                    && atom.dims(1) == (16, 8)
+                    && atom.dims(2) == (16, 8)
+                    && atom.lanes() == 32
+                    && cx.block_threads == 32;
+                if !dense_f16 {
+                    return Err(LowerError::UnsupportedKernel {
+                        detail: format!(
+                            "slang: Mma: no cooperative-matrix shape for this atom `{}` (kernel `{}`)",
+                            atom.name(),
+                            kernel.name
+                        ),
+                    });
+                }
+                let n = cx.tmp;
+                cx.tmp += 1;
+                let (ids_a, ids_b, ids_c) = (
+                    format!("mma{n}_ida"),
+                    format!("mma{n}_idb"),
+                    format!("mma{n}_idc"),
+                );
+                let mut decl = String::from("using linalg;\n");
+                for (name, which) in [(&ids_a, 0), (&ids_b, 1), (&ids_c, 2)] {
+                    decl.push_str(
+                        &crate::mma_fragments::mma_fragment_table(name, atom, which)
+                            .ok_or_else(|| no(kernel, "an Mma operand without a fragment map"))?,
+                    );
+                }
+                decl.push_str(&format!(
+                    "groupshared half mma{n}_a[256];\ngroupshared half mma{n}_b[256];\ngroupshared float mma{n}_c[256];\ngroupshared float mma{n}_d[256]; // Mma (E15): 16 x 16 column-major tiles\n"
+                ));
+                if !cx.shared_decl.contains("using linalg;") {
+                    cx.shared_decl.push_str(&decl);
+                } else {
+                    cx.shared_decl
+                        .push_str(&decl.replacen("using linalg;\n", "", 1));
+                }
+                let (fa, fb, fc, fd) = (
+                    format!("a{a}"),
+                    format!("a{b}"),
+                    format!("a{c}"),
+                    format!("a{d}"),
+                );
+                out.push_str(&format!("{p}{{ // Mma: 16x16x16 cooperative matrix, B zero-padded, D columns 8..15 dropped\n"));
+                out.push_str(&format!(
+                    "{p}    for (uint j_ = 0u; j_ < 4u; j_++) {{ uint i_ = 128u + gi_ + 32u * j_; mma{n}_b[i_] = (half)0; mma{n}_c[i_] = 0.0; }}\n"
+                ));
+                out.push_str(&format!(
+                    "{p}    for (uint v_ = 0u; v_ < 8u; v_++) {{ mma{n}_a[{ids_a}[gi_ * 8u + v_]] = {fa}[v_]; }}\n"
+                ));
+                out.push_str(&format!(
+                    "{p}    for (uint v_ = 0u; v_ < 4u; v_++) {{ mma{n}_b[{ids_b}[gi_ * 4u + v_]] = {fb}[v_]; mma{n}_c[{ids_c}[gi_ * 4u + v_]] = {fc}[v_]; }}\n"
+                ));
+                out.push_str(&format!("{p}    GroupMemoryBarrierWithGroupSync();\n"));
+                out.push_str(&format!(
+                    "{p}    let ma_ = CoopMat<half, MemoryScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixA>.Load<CoopMatMatrixLayout.ColumnMajor>(mma{n}_a, 0, 16);\n\
+{p}    let mb_ = CoopMat<half, MemoryScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixB>.Load<CoopMatMatrixLayout.ColumnMajor>(mma{n}_b, 0, 16);\n\
+{p}    let mc_ = CoopMat<float, MemoryScope.Subgroup, 16, 16, CoopMatMatrixUse.MatrixAccumulator>.Load<CoopMatMatrixLayout.ColumnMajor>(mma{n}_c, 0, 16);\n\
+{p}    let md_ = coopMatMulAdd<float, false>(ma_, mb_, mc_);\n\
+{p}    md_.Store<CoopMatMatrixLayout.ColumnMajor>(mma{n}_d, 0, 16);\n"
+                ));
+                out.push_str(&format!("{p}    GroupMemoryBarrierWithGroupSync();\n"));
+                out.push_str(&format!(
+                    "{p}    for (uint v_ = 0u; v_ < 4u; v_++) {{ {fd}[v_] = mma{n}_d[{ids_c}[gi_ * 4u + v_]]; }}\n"
+                ));
+                out.push_str(&format!(
+                    "{p}    GroupMemoryBarrierWithGroupSync();\n{p}}}\n"
+                ));
             }
             Stmt::Break => out.push_str(&format!("{p}break;\n")),
             Stmt::Continue => out.push_str(&format!("{p}continue;\n")),
@@ -1858,6 +1926,11 @@ fn lower_entry(
     }
     for n in needs {
         iface = iface.with_requires(n);
+    }
+    if s.contains("CoopMat<") {
+        iface = iface.with_fidelity_note(
+            "Mma lowers through a 16x16x16 subgroup cooperative matrix (VK_KHR_cooperative_matrix: f16 A and B, f32 accumulator, subgroup scope); the device must list that shape",
+        );
     }
     // The divide helper goes ahead of the entry, after the header comment, and only where a divide is spelled.
     if s.contains("div_f32_(") {

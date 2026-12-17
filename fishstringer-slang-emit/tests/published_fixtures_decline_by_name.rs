@@ -51,7 +51,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("ScheduleHint", NotYet),
     ("Collective", Gap),
     ("CollectiveTuple", Gap),
-    ("Mma", NotYet),
+    ("Mma", Lowers),
     ("MatrixLoad", NotYet),
     ("MatrixStore", NotYet),
     ("MbarInit", Gap),

@@ -49,9 +49,10 @@ fn decline(k: &KernelFn) -> String {
 
 #[test]
 fn a_dense_mma_declines_by_name_without_the_gap_prefix() {
+    // the dense f16 atom on a 32-thread block lowers (`tests/lower_mma_coopmat.rs`); the others decline
     for atom in [
-        MmaAtom::nvidia_m16n8k16_f16_f32(),
         MmaAtom::nvidia_m16n8k16_bf16_f32(),
+        MmaAtom::nvidia_m16n8k8_tf32_f32(),
     ] {
         let d = decline(&kernel(&atom, vec![], vec![]));
         assert!(d.contains("Mma: no cooperative-matrix shape"), "{d}");
