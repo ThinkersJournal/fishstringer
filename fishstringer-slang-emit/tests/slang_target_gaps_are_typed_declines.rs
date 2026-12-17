@@ -250,7 +250,8 @@ fn sparse_and_block_scaled_mma_atoms_decline_and_a_dense_one_does_not() {
 }
 
 #[test]
-fn a_dense_mma_declines_by_name_but_is_not_a_target_gap() {
+fn a_dense_mma_the_emitter_does_not_lower_declines_by_name_but_is_not_a_target_gap() {
+    // a 64-thread block: the 32-thread f16 atom lowers (tests/lower_mma_coopmat.rs), a wider block does not
     use unpopped::mma::MmaAtom;
     let atom = MmaAtom::nvidia_m16n8k16_f16_f32();
     let (m, n, kk) = atom.mnk();
@@ -271,7 +272,7 @@ fn a_dense_mma_declines_by_name_but_is_not_a_target_gap() {
             frag("c", 2, tc),
             frag("d", 2, tc),
         ])
-        .with_launch(unpopped::exec::LaunchShape::new([32, 1, 1], [1, 1, 1]).with_subgroup(32, 32));
+        .with_launch(unpopped::exec::LaunchShape::new([64, 1, 1], [1, 1, 1]).with_subgroup(32, 32));
     k.body.0.push(Stmt::Mma {
         atom: atom.clone(),
         a: 0,

@@ -27,7 +27,7 @@ its git history is preserved. It moved to FishStringer, which owns Slang, on 202
 
 - run-time dynamic shared extent (`Extent::Param`)
 - device-scope barrier (grid sync) and cluster-scope barrier, fence or atomic
-- sparse (2:4) and block-scaled `Mma` atoms
+- sparse (2:4) and block-scaled `Mma` atoms (a dense f16-in, f32-accumulate `m16n8k16` atom on a 32-thread block lowers through a 16x16x16 cooperative matrix; any other dense atom declines by name)
 - cluster-peer, peer-device and multicast places, `MulticastLoadReduce`, launches with `devices > 1` or cluster dimensions
 
 Each has its own test in `tests/slang_target_gaps_are_typed_declines.rs`. A kernel outside the list that `lower_kernel` does not lower yet declines with the generic "... is not lowered yet" reason instead, so the prefix tells "outside the target" from "not taught yet".
