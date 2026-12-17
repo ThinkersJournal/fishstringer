@@ -1,3 +1,0 @@
-kind: `flash_attention_lowmem.slang`: flash attention in 25728 bytes of shared memory
----
-`fishstringer-kernels-source` gains `kernels/flash_attention_lowmem.slang`, the `flash_attention.slang` kernel with the V tile stored in the K tile's shared memory (one extra barrier per K block), so it needs 25728 bytes instead of 33920 and fits devices limited to 32768, such as the Radeon 610M. `flash_attention.slang` and its SPIR-V are unchanged. Verified on the RTX 4070 Laptop and the Radeon 610M over 11 cases: output bit-identical to `flash_attention.slang` on both, and within 2.1e-7 of an f64 reference; `kernels/test_flash_attention_lowmem.py` checks the sizes and the barrier positions.
