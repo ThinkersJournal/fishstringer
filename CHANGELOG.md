@@ -4,6 +4,16 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.4 — CI
+
+The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
+
+— lane: coderipper
+
+## 0.33.3 — `flash_attention_lowmem.slang`: flash attention in 25728 bytes of shared memory
+
+`fishstringer-kernels-source` gains `kernels/flash_attention_lowmem.slang`, the `flash_attention.slang` kernel with the V tile stored in the K tile's shared memory (one extra barrier per K block), so it needs 25728 bytes instead of 33920 and fits devices limited to 32768, such as the Radeon 610M. `flash_attention.slang` and its SPIR-V are unchanged. Verified on the RTX 4070 Laptop and the Radeon 610M over 11 cases: output bit-identical to `flash_attention.slang` on both, and within 2.1e-7 of an f64 reference; `kernels/test_flash_attention_lowmem.py` checks the sizes and the barrier positions.
+
 ## 0.33.2 — `mma_fragment_ids` and `mma_fragment_table`: the fragment map of a dense `Mma` atom
 
 `fishstringer-slang-emit` gains two functions that read an `MmaAtom`'s own layout (`MmaAtom::id`) and return, for the A, B and C/D operands, the logical column-major id of every lane's fragment value, as a vector or as a Slang `static const uint` table. A cooperative-matrix lowering will need the table to move the 32 lanes' fragments through a `groupshared` tile; no `Mma` lowers yet, and a dense `Mma` still declines by name. Verified on the CPU: every operand's map is a bijection onto its matrix, scatter then gather returns each lane's fragment, and the accumulator map equals the documented m16n8 layout (five tests in `tests/mma_fragment_addressing.rs`).
