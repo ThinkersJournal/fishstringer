@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.5 — the dense f16-in, f32-accumulate `Mma` atom lowers through a 16x16x16 cooperative matrix
+
+`fishstringer-slang-emit` lowers `Stmt::Mma` for the `m16n8k16` f16-in, f32-accumulate atom on a 32-thread block: each lane's fragments go through `groupshared` tiles by the atom's own id maps, one `CoopMat<..., Subgroup, 16, 16, ...>` multiply-accumulate runs, B is zero-padded to 16 x 16 and the padding half of D is never read; plain group barriers only. Other atoms, other block sizes, sparse and block-scaled atoms still decline by name. The interface carries a note that the device must list the 16x16x16 shape. Verified: `slangc` compiles it and `spirv-val` accepts it (`tests/lower_mma_coopmat.rs`), and on the RTX 4070 Laptop and the Radeon 610M the output agrees with the CPU oracle within 8 ulps on three launch cases (small positive values, zero accumulator, largest finite f16 on a large accumulator).
+
 ## 0.33.4 — CI
 
 The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
