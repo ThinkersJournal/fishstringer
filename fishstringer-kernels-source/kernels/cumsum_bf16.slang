@@ -39,7 +39,7 @@ uint16_t f32_to_bf16_bits(float x) {
     uint mant_low = bits & 0x7FFFFFu;
 
     if (exp_bits == 0xFFu && mant_low != 0u) {
-        return uint16_t((bits & 0x80000000u) >> 16u | 0x7FC0u);
+        return uint16_t((bits >> 16u) | 0x40u);
     }
 
     uint lsb = (bits >> 16u) & 1u;
