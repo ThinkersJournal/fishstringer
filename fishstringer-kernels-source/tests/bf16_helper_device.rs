@@ -35,10 +35,10 @@ const KERNELS: &[&str] = &[
     "unary_bf16",
 ];
 
-/// f32 to bf16 bits: round to nearest, ties to even; any NaN becomes a quiet NaN with its sign kept.
+/// f32 to bf16 bits: round to nearest, ties to even; a NaN keeps its sign and upper payload bits and is made quiet (the half crate's rule).
 fn cpu_bf16(x: u32) -> u16 {
     if (x >> 23) & 0xFF == 0xFF && x & 0x007F_FFFF != 0 {
-        return (((x & 0x8000_0000) >> 16) | 0x7FC0) as u16;
+        return ((x >> 16) | 0x0040) as u16;
     }
     let lsb = (x >> 16) & 1;
     (x.wrapping_add(0x7FFF + lsb) >> 16) as u16
@@ -47,6 +47,9 @@ fn cpu_bf16(x: u32) -> u16 {
 fn vectors() -> Vec<u32> {
     let mut v: Vec<u32> = vec![
         0x0000_0000,
+        0x7FBF_FFFF,
+        0x7FFF_FFFF,
+        0xFFC1_2345,
         0x8000_0000,
         0x3F80_0000,
         0xBF80_0000,

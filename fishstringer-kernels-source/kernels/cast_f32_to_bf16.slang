@@ -5,7 +5,7 @@
 // Requires `n` to be EVEN — the wrapper validates and falls back to
 // CPU for odd-length tensors. One thread per output u32 (= one pair
 // of bf16 elements). The conversion rounds to nearest, ties to even, and a
-// NaN stays a NaN (quiet, sign kept); the same helper as the other bf16 kernels,
+// NaN stays a NaN (sign and upper payload bits kept, quiet bit set); the same helper as the other bf16 kernels,
 // with the full 23-bit mantissa test.
 
 struct Params {
@@ -18,7 +18,7 @@ uint f32_to_bf16_bits(float x) {
     uint exp_bits = (bits >> 23u) & 0xFFu;
     uint mant = bits & 0x7FFFFFu;
     if (exp_bits == 0xFFu && mant != 0u) {
-        return (bits & 0x80000000u) >> 16u | 0x7FC0u;
+        return (bits >> 16u) | 0x40u;
     }
     uint lsb = (bits >> 16u) & 1u;
     uint rounded = bits + 0x7FFFu + lsb;

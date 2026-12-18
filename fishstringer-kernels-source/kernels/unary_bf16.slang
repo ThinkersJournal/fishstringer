@@ -38,7 +38,7 @@ uint f32_to_bf16_bits(float x) {
     // NaN: any f32 NaN becomes a single canonical bf16 NaN. (We can't
     // preserve payload across the 16-bit truncation in general.)
     if (exp_bits == 0xFFu && mant_low != 0u) {
-        return (bits & 0x80000000u) >> 16u | 0x7FC0u;
+        return (bits >> 16u) | 0x40u;
     }
 
     // Round-to-nearest-even: bias = 0x7FFF + (bit 16 of original).
