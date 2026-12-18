@@ -4,14 +4,26 @@
 //
 // Requires `n` to be EVEN — the wrapper validates and falls back to
 // CPU for odd-length tensors. One thread per output u32 (= one pair
-// of bf16 elements). bf16 truncation is bit-shift `bits >> 16` per
-// IEEE-754 layout (round-toward-zero; bf16 has the same exponent as
-// f32, just a 7-bit truncated mantissa).
+// of bf16 elements). The conversion rounds to nearest, ties to even, and a
+// NaN stays a NaN (quiet, sign kept); the same helper as the other bf16 kernels,
+// with the full 23-bit mantissa test.
 
 struct Params {
     uint n;       // number of f32 elements (also number of bf16 elements)
     uint _pad;
 };
+
+uint f32_to_bf16_bits(float x) {
+    uint bits = asuint(x);
+    uint exp_bits = (bits >> 23u) & 0xFFu;
+    uint mant = bits & 0x7FFFFFu;
+    if (exp_bits == 0xFFu && mant != 0u) {
+        return (bits & 0x80000000u) >> 16u | 0x7FC0u;
+    }
+    uint lsb = (bits >> 16u) & 1u;
+    uint rounded = bits + 0x7FFFu + lsb;
+    return (rounded >> 16u) & 0xFFFFu;
+}
 
 [[vk::binding(0, 0)]] StructuredBuffer<float>  input;   // f32, n elements
 [[vk::binding(1, 0)]] RWStructuredBuffer<uint> output;  // packed bf16, n/2 u32s
@@ -25,7 +37,7 @@ void main(uint3 gid : SV_DispatchThreadID)
     uint base = pair_idx * 2u;
     if (base + 1u >= p.n) return;
 
-    uint lo_bits = asuint(input[base])     >> 16;
-    uint hi_bits = asuint(input[base + 1]) >> 16;
+    uint lo_bits = f32_to_bf16_bits(input[base]);
+    uint hi_bits = f32_to_bf16_bits(input[base + 1]);
     output[pair_idx] = lo_bits | (hi_bits << 16);
 }
