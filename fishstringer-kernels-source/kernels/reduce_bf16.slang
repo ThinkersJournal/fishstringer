@@ -34,7 +34,7 @@ float bf16_bits_to_f32(uint b) { return asfloat(b << 16u); }
 uint f32_to_bf16_bits(float x) {
     uint bits = asuint(x);
     uint exp_bits = (bits >> 23u) & 0xFFu;
-    uint mant_low = bits & 0x7FFFFu;
+    uint mant_low = bits & 0x7FFFFFu;
     if (exp_bits == 0xFFu && mant_low != 0u) {
         return (bits & 0x80000000u) >> 16u | 0x7FC0u;
     }

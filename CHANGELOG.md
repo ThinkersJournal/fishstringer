@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.33.8 — bf16-NaN-handling-aligned-with-the-CPU-path
+
+bf16-NaN-handling-aligned-with-the-CPU-path
+
 ## 0.33.7 — bf16-conversion-rounding-aligned-with-the-CPU-path
 
 bf16-conversion-rounding-aligned-with-the-CPU-path

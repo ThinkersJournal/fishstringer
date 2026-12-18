@@ -33,7 +33,7 @@ float bf16_bits_to_f32(uint b) {
 uint f32_to_bf16_bits(float x) {
     uint bits = asuint(x);
     uint exp_bits = (bits >> 23u) & 0xFFu;
-    uint mant_low = bits & 0x7FFFFu;  // bottom 19 bits of f32 mantissa
+    uint mant_low = bits & 0x7FFFFFu;  // f32 mantissa (23 bits)
 
     // NaN: any f32 NaN becomes a single canonical bf16 NaN. (We can't
     // preserve payload across the 16-bit truncation in general.)
