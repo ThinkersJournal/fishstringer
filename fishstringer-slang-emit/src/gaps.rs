@@ -84,6 +84,10 @@ fn place_gap(p: &Place) -> Option<String> {
         Place::Ptr { .. } => {
             Some("pointer place (`Place::Ptr`, unpopped 0.70.0): declined by name".into())
         }
+        Place::PtrBytes { .. } => Some(
+            "pointer byte-offset place (`Place::PtrBytes`, unpopped 0.144.0): declined by name"
+                .into(),
+        ),
         Place::Multicast { .. } => Some("multicast place: Vulkan compute has no multimem".into()),
         _ => None,
     }
