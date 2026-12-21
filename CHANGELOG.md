@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.34.1 — ROADMAP current
+
+ROADMAP header refreshed to the current version and `unpopped` pin; row 18 says the E15 device runs used the device default subgroup size, none pinned.
+
 ## 0.34.0 — **BREAKING**: take unpopped 0.152.1; decline `Place::PtrBytes` by name
 
 `fishstringer-slang-emit` and `fishstringer-slang-parse` now require `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` 0.152.1 (was 0.143.7), so a consumer no longer resolves two `unpopped` versions beside these crates. No source change was needed to compile. `Place::PtrBytes` (0.144.0, a typed load at a byte offset of a pointer local) declines by name, with a typed-decline test beside the other pointer forms; no lowering. Verified: the workspace builds and `cargo test --workspace` passes against 0.152.1.
