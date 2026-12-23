@@ -1348,6 +1348,16 @@ fn stmts(
                     "the LoadLanes/StoreLanes statement (unpopped 0.133): declined by name",
                 ));
             }
+            Stmt::MarkedMaskedLoad { .. }
+            | Stmt::AtomicRmwL2 { .. }
+            | Stmt::LaneFact { .. }
+            | Stmt::SurfaceStore { .. }
+            | Stmt::ImageQuery { .. } => {
+                return Err(no(
+                    kernel,
+                    "the MarkedMaskedLoad, AtomicRmwL2, LaneFact, SurfaceStore and ImageQuery statements (unpopped 0.157): declined by name",
+                ));
+            }
             Stmt::ClusterProxyFence { .. } => {
                 return Err(no(
                     kernel,
