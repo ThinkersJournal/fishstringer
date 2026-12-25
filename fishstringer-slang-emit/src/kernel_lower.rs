@@ -253,7 +253,10 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
     // A callee has no launch: BlockDim/GridDim in it are declined by name; the entry always has one.
     let launch = kernel.launch.as_ref();
     let bin = |a: &ScalarExpr, op: &str, b: &ScalarExpr| -> Result<String, LowerError> {
-        if [a, b].iter().any(|x| expr_ty(kernel, x).is_some_and(sub_byte)) {
+        if [a, b]
+            .iter()
+            .any(|x| expr_ty(kernel, x).is_some_and(sub_byte))
+        {
             return Err(no(
                 kernel,
                 "arithmetic or a comparison on a 4-bit integer (only a widening Cast lowers)",
@@ -389,15 +392,18 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
                 Some(ElementKind::F32 | ElementKind::Bf16)
             ) =>
         {
-            Ok(format!("asfloat(asuint({}) & 0x7fffffffu)", spell(kernel, a)?))
+            Ok(format!(
+                "asfloat(asuint({}) & 0x7fffffffu)",
+                spell(kernel, a)?
+            ))
         }
         // An `F16` is a `half`: clear bit 15 of its 16 raw bits.
-        ScalarExpr::Unary(UnaryOp::Abs, a) if expr_ty(kernel, a) == Some(ElementKind::F16) => Ok(
-            format!(
+        ScalarExpr::Unary(UnaryOp::Abs, a) if expr_ty(kernel, a) == Some(ElementKind::F16) => {
+            Ok(format!(
                 "asfloat16((uint16_t)(asuint16({}) & (uint16_t)0x7fffu))",
                 spell(kernel, a)?
-            ),
-        ),
+            ))
+        }
         // Named, so a decline says which op: the unpopped 0.61 integer bit ops (Popc/Clz/Brev) are not lowered yet
         // (HLSL `countbits`/`firstbithigh`/`reversebits` exist; `firstbithigh(0)` is -1, not the IR's `Clz(0) == w`).
         ScalarExpr::Unary(op, _) => Err(no(kernel, &format!("the unary op {op:?}"))),
@@ -1623,9 +1629,7 @@ fn read(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
             .split_once('[')
             .and_then(|(n, r)| r.strip_suffix(']').map(|o| (n, o)))
             .ok_or_else(|| no(kernel, "this 4-bit buffer place"))?;
-        let nib = format!(
-            "(({name}[({off}) >> 3] >> ((uint)(({off}) & 7) * 4u)) & 0xfu)"
-        );
+        let nib = format!("(({name}[({off}) >> 3] >> ((uint)(({off}) & 7) * 4u)) & 0xfu)");
         return Ok(if e == ElementKind::I4 {
             format!("(((int)({nib} << 28u)) >> 28)")
         } else {

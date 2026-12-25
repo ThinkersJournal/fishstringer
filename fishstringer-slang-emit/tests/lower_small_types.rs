@@ -41,7 +41,10 @@ fn a_packed_u4_buffer_is_read_as_words_and_zero_extended() {
     assert!(s.contains("StructuredBuffer<uint>"), "{s}");
     assert!(s.contains(">> 3]"), "word index missing in:\n{s}");
     assert!(s.contains("& 0xfu"), "{s}");
-    assert!(!s.contains("<< 28u"), "a U4 read must not sign-extend:\n{s}");
+    assert!(
+        !s.contains("<< 28u"),
+        "a U4 read must not sign-extend:\n{s}"
+    );
 }
 
 #[test]
