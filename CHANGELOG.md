@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.35.1 — ROADMAP current
+
+ROADMAP row 18 names a blocker for each gap that was not named: the held collective and `Mma` forms (pm-kernels), PTX `Asm` bodies (Slang cannot express them) and `Symbol` bodies (a Slang body key from Unpopped).
+
 ## 0.35.0 — **BREAKING**: take unpopped 0.157.1; decline its new statements by name
 
 `unpopped`, `unpopped-vocab` (and the dev dependencies `unpopped-convert`, `unpopped-cpu-c`) move from 0.152.1 to 0.157.1, with `Cargo.lock`. 0.157 adds five `Stmt` variants (`MarkedMaskedLoad`, `AtomicRmwL2`, `LaneFact`, `SurfaceStore`, `ImageQuery`); the Slang emitter declines each by name with the typed `LowerError` rather than lowering it. Verified with `cargo check --workspace --all-targets` and the workspace tests under the build slot.
