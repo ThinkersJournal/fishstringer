@@ -24,7 +24,7 @@ convert = []
 [dependencies]
 unpopped          = "0.157.1"
 unpopped-vocab    = "0.157.1"
-kiss-vulkan-vocab = "0.45.2"
+kiss-vulkan-vocab = "0.53.0"
 
 [dev-dependencies]
 # The conformance cells (tests/) compare against the C reference emitter.

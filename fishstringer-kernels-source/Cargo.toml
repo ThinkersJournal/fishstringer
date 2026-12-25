@@ -20,4 +20,4 @@ path = "src/lib.rs"
 [dependencies]
 
 [dev-dependencies]
-vulkane = "0.50.2"
+vulkane = "0.53.0"
