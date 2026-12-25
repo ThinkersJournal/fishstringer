@@ -150,6 +150,8 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("LaneFact", NotYet),
     ("SurfaceStore", NotYet),
     ("ImageQuery", NotYet),
+    ("ReleaseAsyncGlobal", NotYet),
+    ("CopyTensorMulticast", Gap),
     ("PtrCompare", Gap),
     ("Tcgen05WaitLd", Gap),
     ("Tcgen05WaitSt", Gap),

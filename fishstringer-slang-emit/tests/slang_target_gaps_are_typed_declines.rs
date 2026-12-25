@@ -545,6 +545,8 @@ fn u8c_statements_and_byte_places_decline_by_name() {
                 negate_a: false,
                 negate_b: false,
                 disable_output_lane: [0; 4],
+                a_tmem: None,
+                collector_a: None,
             },
             "tensor-memory allocation",
             true,
