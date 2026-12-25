@@ -96,6 +96,9 @@ fn ctype(kernel: &KernelFn, dt: ElementKind) -> Result<&'static str, LowerError>
 
 /// What a buffer element is stored as: `Bf16` is its 16 raw bits, everything else is its compute type.
 fn storage_ty(kernel: &KernelFn, dt: ElementKind) -> Result<&'static str, LowerError> {
+    if sub_byte(dt) {
+        return Ok("uint");
+    }
     if dt == ElementKind::Bf16 {
         return Ok("uint16_t");
     }
@@ -144,6 +147,13 @@ fn is_int_ty(t: ElementKind) -> bool {
 
 fn is_float_ty(t: ElementKind) -> bool {
     matches!(t, ElementKind::F32 | ElementKind::F16)
+}
+
+/// A 4-bit integer element. A buffer of them is packed two to a byte, the first (even) element in the low nibble, and is read as
+/// `uint` words; a local holds the value already widened (`I4` sign-extended, `U4` zero-extended), and only a widening `Cast`
+/// to an integer consumes it.
+fn sub_byte(t: ElementKind) -> bool {
+    matches!(t, ElementKind::U4 | ElementKind::I4)
 }
 
 /// Whether an expression is a `Bf16` value (so an arithmetic result must be rounded back to bf16).
@@ -243,6 +253,12 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
     // A callee has no launch: BlockDim/GridDim in it are declined by name; the entry always has one.
     let launch = kernel.launch.as_ref();
     let bin = |a: &ScalarExpr, op: &str, b: &ScalarExpr| -> Result<String, LowerError> {
+        if [a, b].iter().any(|x| expr_ty(kernel, x).is_some_and(sub_byte)) {
+            return Err(no(
+                kernel,
+                "arithmetic or a comparison on a 4-bit integer (only a widening Cast lowers)",
+            ));
+        }
         Ok(format!(
             "({} {op} {})",
             spell(kernel, a)?,
@@ -313,7 +329,9 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
         ScalarExpr::Cast(x, spec) => {
             let to = spec.to;
             let from = expr_ty(kernel, x).ok_or_else(|| no(kernel, "a Cast of this operand"))?;
-            let ok = (is_int_ty(from) && is_int_ty(to) && spec.sat == Saturation::Wrap)
+            let ok = ((is_int_ty(from) || sub_byte(from))
+                && is_int_ty(to)
+                && spec.sat == Saturation::Wrap)
                 || ((is_int_ty(from) || is_float_ty(from))
                     && is_float_ty(to)
                     && spec.round == RoundMode::NearestEven
@@ -363,9 +381,22 @@ fn spell(kernel: &KernelFn, e: &ScalarExpr) -> Result<String, LowerError> {
             Some(c) => bin(a, c, b),
             None => Err(no(kernel, "this expression")),
         },
-        // `|x|` clears the sign bit and nothing else, so a NaN keeps its payload. `F32` operands only.
-        ScalarExpr::Unary(UnaryOp::Abs, a) if expr_ty(kernel, a) == Some(ElementKind::F32) => Ok(
-            format!("asfloat(asuint({}) & 0x7fffffffu)", spell(kernel, a)?),
+        // `|x|` clears the sign bit and nothing else, so a NaN keeps its payload. A `Bf16` value is a `float` that holds a
+        // bf16-representable number, so clearing its sign bit is exact and needs no rounding.
+        ScalarExpr::Unary(UnaryOp::Abs, a)
+            if matches!(
+                expr_ty(kernel, a),
+                Some(ElementKind::F32 | ElementKind::Bf16)
+            ) =>
+        {
+            Ok(format!("asfloat(asuint({}) & 0x7fffffffu)", spell(kernel, a)?))
+        }
+        // An `F16` is a `half`: clear bit 15 of its 16 raw bits.
+        ScalarExpr::Unary(UnaryOp::Abs, a) if expr_ty(kernel, a) == Some(ElementKind::F16) => Ok(
+            format!(
+                "asfloat16((uint16_t)(asuint16({}) & (uint16_t)0x7fffu))",
+                spell(kernel, a)?
+            ),
         ),
         // Named, so a decline says which op: the unpopped 0.61 integer bit ops (Popc/Clz/Brev) are not lowered yet
         // (HLSL `countbits`/`firstbithigh`/`reversebits` exist; `firstbithigh(0)` is -1, not the IR's `Clz(0) == w`).
@@ -1579,6 +1610,22 @@ fn atomic_elem(kernel: &KernelFn, p: &Place) -> Result<(), LowerError> {
 
 /// A place read as a value (a `Bf16` buffer element is widened to its `float`).
 fn read(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
+    if let Some(e) = place_elem(kernel, p).filter(|e| sub_byte(*e)) {
+        // Element `i` of a packed buffer is the nibble `(i & 7)` of word `i >> 3` (the bytes are little-endian words).
+        let raw = place_at_inner(kernel, p, None, true)?;
+        let (name, off) = raw
+            .split_once('[')
+            .and_then(|(n, r)| r.strip_suffix(']').map(|o| (n, o)))
+            .ok_or_else(|| no(kernel, "this 4-bit buffer place"))?;
+        let nib = format!(
+            "(({name}[({off}) >> 3] >> ((uint)(({off}) & 7) * 4u)) & 0xfu)"
+        );
+        return Ok(if e == ElementKind::I4 {
+            format!("(((int)({nib} << 28u)) >> 28)")
+        } else {
+            nib
+        });
+    }
     let pl = place(kernel, p)?;
     Ok(if is_bf16_buffer(kernel, p) {
         format!("bf16_to_f32_({pl})")
@@ -1603,6 +1650,22 @@ fn place(kernel: &KernelFn, p: &Place) -> Result<String, LowerError> {
 
 /// `place`, `step` elements further on in the flat element order (the `i`th element of a copy).
 fn place_at(kernel: &KernelFn, p: &Place, step: Option<&str>) -> Result<String, LowerError> {
+    place_at_inner(kernel, p, step, false)
+}
+
+/// `place_at`; a 4-bit buffer is addressed only by `read`, so any other access to one declines.
+fn place_at_inner(
+    kernel: &KernelFn,
+    p: &Place,
+    step: Option<&str>,
+    allow_sub_byte: bool,
+) -> Result<String, LowerError> {
+    if !allow_sub_byte && place_elem(kernel, p).is_some_and(sub_byte) {
+        return Err(no(
+            kernel,
+            "a 4-bit buffer access other than a load widened by a Cast",
+        ));
+    }
     let plus = step.map(|t| format!(" + {t}")).unwrap_or_default();
     if let Place::Alloc { alloc, index } = p {
         return Ok(format!("a{alloc}[{}{plus}]", spell(kernel, index)?));
@@ -1962,7 +2025,11 @@ fn local_ty(kernel: &KernelFn, local: u32) -> Result<&'static str, LowerError> {
     if d.lanes != 1 {
         return Err(no(kernel, "a packed (multi-lane) local"));
     }
-    ctype(kernel, d.elem)
+    match d.elem {
+        ElementKind::U4 => Ok("uint"),
+        ElementKind::I4 => Ok("int"),
+        e => ctype(kernel, e),
+    }
 }
 
 /// Every function `b` calls, directly: a `Call`'s callee and an `ExternCall`'s reference kernel.
