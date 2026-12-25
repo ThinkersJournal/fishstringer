@@ -4,6 +4,10 @@ Entries are written by `tools/stamp-version.py` from the fragments in `changelog
 History before this file existed is the ROADMAP's Done table and the merged PRs (#1 to #15); versions 0.0.12 to 0.0.17
 were published to crates.io.
 
+## 0.36.0 — **BREAKING**: take unpopped 0.166.9; lower `Abs` of `F16`/`Bf16` and the widening read of packed `U4`/`I4`
+
+`unpopped`, `unpopped-vocab` (and the dev dependencies `unpopped-convert`, `unpopped-cpu-c`) move from 0.157.1 to 0.166.9, with `Cargo.lock`; the two new statements `ReleaseAsyncGlobal` and `CopyTensorMulticast` decline by name. The Slang emitter now prints `Abs` of an `F16` (the sign bit of its 16 raw bits cleared) and of a `Bf16` (the sign bit of its `float` cleared), and the read of a packed `U4`/`I4` buffer widened by a `Cast` to an integer: the buffer is read as `uint` words, element `i` is nibble `i & 7` of word `i >> 3`, zero-extended for `U4` and sign-extended for `I4`. Arithmetic, comparison and any other access on a 4-bit value still decline by name. The shared launch cases `f16_fma`, `bf16_fma`, `u4_copy` and `i4_copy` now lower and compile with `slangc`; no device run. The dev-dependency `vulkane` moves to 0.53.0 and `kiss-vulkan-vocab` to 0.53.0, and the lock takes `tree-sitter` 0.27.3.
+
 ## 0.35.1 — ROADMAP current
 
 ROADMAP row 18 names a blocker for each gap that was not named: the held collective and `Mma` forms (pm-kernels), PTX `Asm` bodies (Slang cannot express them) and `Symbol` bodies (a Slang body key from Unpopped).
