@@ -1389,6 +1389,12 @@ fn stmts(
                     "the MarkedMaskedLoad, AtomicRmwL2, LaneFact, SurfaceStore and ImageQuery statements (unpopped 0.157): declined by name",
                 ));
             }
+            Stmt::ReleaseAsyncGlobal { .. } | Stmt::CopyTensorMulticast { .. } => {
+                return Err(no(
+                    kernel,
+                    "the ReleaseAsyncGlobal and CopyTensorMulticast statements (unpopped 0.166): declined by name",
+                ));
+            }
             Stmt::ClusterProxyFence { .. } => {
                 return Err(no(
                     kernel,

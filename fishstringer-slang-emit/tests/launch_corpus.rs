@@ -6,6 +6,7 @@ use std::process::Command;
 
 use fishstringer_slang_emit::Slang;
 use unpopped::backend::{Backend, LowerError};
+use unpopped::kernel::ParamKind;
 use unpopped::kernel_interface::KernelInterface;
 use unpopped::launch_cases::launch_cases;
 
@@ -47,7 +48,14 @@ fn every_launch_case_lowers_with_the_interface_and_compiles() {
         let want = KernelInterface::of(&case.kernel);
         // The core-derived half must be the kernel's own; every buffer parameter gets one binding, in order.
         let bound: Vec<usize> = got.bindings.iter().map(|b| b.param).collect();
-        if got.launch != want.launch || got.params != want.params || bound != [0, 1, 2] {
+        let buffers: Vec<usize> = want
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| matches!(p.kind, ParamKind::Buffer { .. }))
+            .map(|(i, _)| i)
+            .collect();
+        if got.launch != want.launch || got.params != want.params || bound != buffers {
             failures.push(format!("{}: interface {got:?}\nwanted {want:?}", case.name));
         }
         if !slangc {
