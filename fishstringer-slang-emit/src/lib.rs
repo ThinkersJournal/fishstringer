@@ -290,6 +290,36 @@ fn dtype_ok(dt: ElementKind, target: TargetId) -> DtypeSupport {
     }
 }
 
+/// Why the elementwise (plan) path declines `dt`, by name. One sentence per dtype, so a decline says what is missing and not
+/// only that something is. (The kernel path, `lower_kernel`, spells `f16`, `bf16` and the packed 4-bit reads on its own;
+/// this is the plan path's `StructuredBuffer<T>`-per-input form.)
+fn dtype_decline_reason(dt: ElementKind) -> &'static str {
+    match dt {
+        ElementKind::F16 => {
+            "f16 is not lowered yet on the elementwise path: the buffers, the constants and every op need a half-precision spelling and a `f16` arithmetic capability gate"
+        }
+        ElementKind::Bf16 => {
+            "bf16 is not lowered yet on the elementwise path: Slang has no bf16 arithmetic type, so it needs a 16-bit storage word with a float compute and a round after each op"
+        }
+        ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2 => {
+            "an 8-bit float (f8e4m3fn, f8e5m2) is not lowered yet on the elementwise path: Slang has no 8-bit float type, so it needs a decode and an encode helper around a float compute"
+        }
+        ElementKind::I4 | ElementKind::U4 => {
+            "a packed 4-bit integer (i4, u4) is not lowered yet on the elementwise path: two elements share a byte, so the buffer addressing and the store need a nibble read-modify-write"
+        }
+        ElementKind::B1 => {
+            "b1 (a packed bit) is not lowered yet on the elementwise path: eight elements share a byte, so the buffer addressing and the store need a bit read-modify-write"
+        }
+        ElementKind::Complex64 | ElementKind::Complex128 => {
+            "a complex dtype (c64, c128) is not lowered yet on the elementwise path: it needs a two-component struct element and the complex rules for each op"
+        }
+        ElementKind::F8E8M0 => {
+            "f8e8m0 is an MX scale, never an element value dtype (KISS-CLASSIFY 6.1-0013)"
+        }
+        _ => "the dtype has no Slang spelling on the elementwise path",
+    }
+}
+
 /// The capability tokens `lower_kernel` may put in `KernelInterface::requires`, spelled as the `<arith>` names of the `vulkan:`
 /// namespace: the whole alphabet of the published `kiss-vulkan-vocab` (`Arith::alphabet`, vocabulary 7), not a copy. A token
 /// the emitter produces is one of these; nothing in unpopped checks `requires` against a target and a name is free-form, so a
@@ -548,14 +578,10 @@ impl Slang {
             return Err(LowerError::UnsupportedDtype {
                 dtype: plan.dtype,
                 detail: format!(
-                    concat!(
-                        "slang backend: {:?} is not spellable for target `{}`. f16/bf16 are declined outright; ",
-                        "i8/u8 require the target to advertise 8-bit arithmetic (`i8` in the vulkan ",
-                        "`<arith>` field — NOT `st8`, which is storage only), and i16/u16 require ",
-                        "`i16` in the same field"
-                    ),
+                    "slang backend: {:?} is not spellable for target `{}`: {}",
                     plan.dtype,
-                    plan.key.target.as_str()
+                    plan.key.target.as_str(),
+                    dtype_decline_reason(plan.dtype)
                 ),
             });
         }
