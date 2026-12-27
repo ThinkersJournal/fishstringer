@@ -172,7 +172,7 @@ fn is_bf16(kernel: &KernelFn, e: &ScalarExpr) -> bool {
 }
 
 /// Round `v` to the nearest bf16 (ties to even), as the `f32_to_bf16_` helper does at run time.
-fn round_bf16(v: f64) -> f64 {
+pub(crate) fn round_bf16(v: f64) -> f64 {
     let f = v as f32;
     if f.is_nan() || f.is_infinite() {
         return f64::from(f);
@@ -182,7 +182,7 @@ fn round_bf16(v: f64) -> f64 {
     f64::from(f32::from_bits(r << 16))
 }
 
-const BF16_HELPERS: &str = "float bf16_to_f32_(uint16_t v) { return asfloat(((uint)v) << 16); }
+pub(crate) const BF16_HELPERS: &str = "float bf16_to_f32_(uint16_t v) { return asfloat(((uint)v) << 16); }
 uint16_t f32_to_bf16_(float f)
 {
     uint b = asuint(f);
