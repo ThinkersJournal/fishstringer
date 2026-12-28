@@ -315,6 +315,45 @@ fn dtype_ok(dt: ElementKind, target: TargetId) -> DtypeSupport {
     }
 }
 
+/// `neg`/`abs` of a raw 16-bit float word: the sign bit and nothing else. No other unary reaches a bit-move body.
+fn move_unary(op: UnaryOp, x: &str, dtype: ElementKind) -> Spelling {
+    match op {
+        UnaryOp::Neg => Spelling::Spelled(format!("((uint16_t)(({x}) ^ 0x8000u))")),
+        UnaryOp::Abs => Spelling::Spelled(format!("((uint16_t)(({x}) & 0x7fffu))")),
+        other => Spelling::Declined(Decline::UnsupportedDtypeForOp {
+            op: DeclinedOp::Unary(other),
+            dtype,
+            why: "only neg and abs move a 16-bit float's bits".to_string(),
+        }),
+    }
+}
+
+/// `copysign`/`max`/`min` of raw 16-bit float words. `max`/`min` widen only to COMPARE (a NaN operand is returned, the
+/// first first) and select the raw word, as `unpopped-cpu-c` does.
+fn move_binary(op: BinaryOp, a: &str, b: &str, n: Narrow, dtype: ElementKind) -> Spelling {
+    let cmp = match op {
+        BinaryOp::Copysign => {
+            return Spelling::Spelled(format!(
+                "((uint16_t)((({a}) & 0x7fffu) | (({b}) & 0x8000u)))"
+            ));
+        }
+        BinaryOp::Max => ">=",
+        BinaryOp::Min => "<=",
+        other => {
+            return Spelling::Declined(Decline::UnsupportedDtypeForOp {
+                op: DeclinedOp::Binary(other),
+                dtype,
+                why: "a select whose condition computes is not lowered yet where the arms move raw 16-bit float words"
+                    .to_string(),
+            });
+        }
+    };
+    let (pa, pb) = (format!("{}({a})", n.widen), format!("{}({b})", n.widen));
+    Spelling::Spelled(format!(
+        "(isnan({pa}) ? {a} : (isnan({pb}) ? {b} : ({pa} {cmp} {pb} ? {a} : {b})))"
+    ))
+}
+
 /// How the elementwise path spells a 16-bit float it computes in `float`.
 #[derive(Clone, Copy)]
 struct Narrow {
@@ -797,14 +836,31 @@ fn emit_scalar_slang(
     // An f16 or bf16 plan stores `uint16_t` words but computes in `float`: reads widen, every result is rounded back, the
     // store narrows.
     let narrow = Narrow::of(plan.dtype);
-    let cc = if narrow.is_some() { "float" } else { ctype };
+    // KISS-OPS-6.16-0009: a body whose result is an operand's bits with at most a sign edit (copy, neg, abs, copysign, max,
+    // min, select) moves the RAW 16-bit word, as `unpopped-cpu-c` does. A trip through `float` would quiet a signalling NaN.
+    let roots_move = std::iter::once(plan.body)
+        .chain(plan.extra_out_bodies.iter())
+        .map(unpopped::ir::is_bit_or_sign_move)
+        .collect::<Vec<_>>();
+    let moving = narrow.is_some() && roots_move.iter().all(|&m| m);
+    if narrow.is_some() && !moving && roots_move.iter().any(|&m| m) {
+        return Err(LowerError::UnsupportedDtype {
+            dtype: plan.dtype,
+            detail: format!(
+                "slang backend: a {} kernel with both a bit-move output and a computed output is not lowered yet",
+                dtype_tag(plan.dtype)
+            ),
+        });
+    }
+    let widened = narrow.filter(|_| !moving);
+    let cc = if widened.is_some() { "float" } else { ctype };
     let acc = |idx: u8| {
-        Ok(Spelling::Spelled(match narrow {
+        Ok(Spelling::Spelled(match widened {
             Some(n) => format!("{}(input{idx}[i])", n.widen),
             None => format!("input{idx}[i]"),
         }))
     };
-    let round = |sp: Spelling| match (sp, narrow) {
+    let round = |sp: Spelling| match (sp, widened) {
         (Spelling::Spelled(t), Some(n)) => Spelling::Spelled(format!("{}({t})", n.round)),
         (other, _) => other,
     };
@@ -815,9 +871,22 @@ fn emit_scalar_slang(
     };
     // Through the builder — the only route open to a backend outside the `unpopped` crate, which this one now is. No `.arith()`:
     // Slang lowers no struct-typed dtype, so the C infix default is right for everything it spells.
-    let unary = |op, x| slang_unary(op, x, compute_dt, dialect).map(&round);
-    let binary = |op, a, b| slang_binary(op, a, b, compute_dt, dialect).map(&round);
-    let select = |c, a, b| slang_select(c, a, b, compute_dt);
+    let unary = |op, x: String| match narrow.filter(|_| moving) {
+        Some(_) => Ok(move_unary(op, &x, plan.dtype)),
+        None => slang_unary(op, x, compute_dt, dialect).map(&round),
+    };
+    let binary = |op, a: String, b: String| match narrow.filter(|_| moving) {
+        Some(n) => Ok(move_binary(op, &a, &b, n, plan.dtype)),
+        None => slang_binary(op, a, b, compute_dt, dialect).map(&round),
+    };
+    let select = |c: String, a: String, b: String| match narrow.filter(|_| moving) {
+        // The condition is tested by value (so -0.0 is false); the chosen arm is the raw word.
+        Some(n) => Ok(Spelling::Spelled(format!(
+            "({}({c}) != 0.0 ? {a} : {b})",
+            n.widen
+        ))),
+        None => slang_select(c, a, b, compute_dt),
+    };
     let arith = |op: unpopped::ir::ArithOp, a: String, b: String| {
         if op == unpopped::ir::ArithOp::Div {
             return Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
@@ -879,7 +948,7 @@ fn emit_scalar_slang(
     for (j, root) in roots.iter().enumerate() {
         // A hetero output (the u8 keep-mask) converts the exact 0/1 predicate at the store, never inside the shared DAG.
         let stored = if plan.out_dtype_of(j) == plan.dtype {
-            match narrow {
+            match widened {
                 Some(n) => format!("{}({root})", n.narrow),
                 None => root.clone(),
             }

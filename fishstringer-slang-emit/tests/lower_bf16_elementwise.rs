@@ -7,8 +7,8 @@
 use std::process::Command;
 
 use fishstringer_slang_emit::Slang;
-use unpopped::ir::{OpDef, input, konst};
-use unpopped::try_generate;
+use unpopped::ir::{OpDef, UnaryOp, input, konst};
+use unpopped::{GeneratedKernel, try_generate};
 use unpopped_vocab::{
     ArchSku, ElementKind, OpCategory, OperandDesc, StructureKey, TargetId, structure_key,
 };
@@ -24,6 +24,28 @@ fn key(dt: ElementKind, target: &str) -> StructureKey {
 
 fn bf16(body: unpopped::ir::Expr) -> OpDef {
     OpDef::elementwise("op", 2, &[ElementKind::Bf16], body)
+}
+
+/// `slangc` accepts the kernel.
+fn compiles(g: &GeneratedKernel) {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("k.slang");
+    std::fs::write(&src, &g.source).unwrap();
+    let out = Command::new("slangc")
+        .arg(&src)
+        .args([
+            "-entry", &g.name, "-stage", "compute", "-target", "spirv", "-o",
+        ])
+        .arg(dir.path().join("k.spv"))
+        .args(["-denorm-mode-fp32", "preserve"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "slangc:\n{}\n{}",
+        String::from_utf8_lossy(&out.stderr),
+        g.source
+    );
 }
 
 #[test]
@@ -110,28 +132,33 @@ fn the_source_compiles_with_slangc() {
         eprintln!("skipping: `slangc` not on PATH");
         return;
     }
-    let g = try_generate(
-        &bf16(input(0) * input(1) + konst(1.0)),
-        &key(ElementKind::Bf16, VK16),
-        &Slang,
-    )
-    .expect("lowers");
-    let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("k.slang");
-    std::fs::write(&src, &g.source).unwrap();
-    let out = Command::new("slangc")
-        .arg(&src)
-        .args([
-            "-entry", &g.name, "-stage", "compute", "-target", "spirv", "-o",
-        ])
-        .arg(dir.path().join("k.spv"))
-        .args(["-denorm-mode-fp32", "preserve"])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "slangc:\n{}\n{}",
-        String::from_utf8_lossy(&out.stderr),
-        g.source
-    );
+    // One computed body and one per kind of raw move (mask, compare-and-pick, select).
+    for body in [
+        input(0) * input(1) + konst(1.0),
+        input(0).unary(UnaryOp::Abs).unary(UnaryOp::Neg),
+        input(0).max(input(1)).min(input(0).unary(UnaryOp::Neg)),
+        input(0).select(input(1), input(0).unary(UnaryOp::Neg)),
+    ] {
+        let g = try_generate(&bf16(body), &key(ElementKind::Bf16, VK16), &Slang).expect("lowers");
+        compiles(&g);
+    }
+}
+
+#[test]
+fn a_bit_move_body_moves_the_raw_word() {
+    // neg, abs and max never convert the stored word, so a NaN's bits survive.
+    for (body, needle) in [
+        (input(0).unary(UnaryOp::Neg), "^ 0x8000u"),
+        (input(0).unary(UnaryOp::Abs), "& 0x7fffu"),
+        (input(0).max(input(1)), "isnan("),
+    ] {
+        let g = try_generate(&bf16(body), &key(ElementKind::Bf16, VK16), &Slang).expect("lowers");
+        assert!(
+            g.source.contains(needle),
+            "missing {needle:?}:\n{}",
+            g.source
+        );
+        assert!(!g.source.contains("f32_to_bf16_(("), "{}", g.source);
+        assert!(!g.source.contains("bf16r_(("), "{}", g.source);
+    }
 }
