@@ -22,7 +22,7 @@ fn decline_text(dt: ElementKind) -> Option<String> {
 #[test]
 fn each_unlowered_dtype_is_declined_by_name() {
     let cells: [(&str, ElementKind, &str); 9] = [
-        ("f16", ElementKind::F16, "half-precision spelling"),
+        ("f16", ElementKind::F16, "`st16` arithmetic capabilities"),
         ("bf16", ElementKind::Bf16, "`st16` arithmetic capabilities"),
         (
             "f8e4m3fn",

@@ -21,3 +21,4 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 vulkane = "0.53.0"
+half = "2.7.1"

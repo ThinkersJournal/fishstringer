@@ -192,6 +192,59 @@ uint16_t f32_to_bf16_(float f)
 float bf16r_(float f) { return bf16_to_f32_(f32_to_bf16_(f)); }
 ";
 
+/// Round `v` to the nearest f16 (ties to even), as the `f32_to_f16_` helper does at run time.
+pub(crate) fn round_f16(v: f64) -> f64 {
+    let f = v as f32;
+    if f.is_nan() || f.is_infinite() {
+        return f64::from(f);
+    }
+    if f.abs() >= 65520.0 {
+        return f64::from(f32::INFINITY.copysign(f));
+    }
+    // The spacing of f16 at `f`: 2^-24 up to 2^-14 (subnormals), then 2^(exponent - 10).
+    let e = ((f.to_bits() >> 23) & 0xff).max(113) - 10;
+    let step = f32::from_bits(e << 23);
+    f64::from((f / step).round_ties_even() * step)
+}
+
+/// The elementwise path's f16: a buffer element is its 16 raw bits and arithmetic is `float`. Both conversions are integer
+/// bit work, so no device conversion, rounding mode or denorm mode is involved. A NaN keeps its sign and upper payload bits
+/// and is made quiet (the `half` crate's rule).
+pub(crate) const F16_HELPERS: &str = "float f16_to_f32_(uint16_t v)
+{
+    uint s = ((uint)v & 0x8000u) << 16;
+    uint e = ((uint)v >> 10) & 0x1fu;
+    uint m = (uint)v & 0x3ffu;
+    if (e == 31u) { return asfloat(s | 0x7f800000u | (m != 0u ? 0x400000u | (m << 13) : 0u)); }
+    if (e != 0u) { return asfloat(s | ((e + 112u) << 23) | (m << 13)); }
+    if (m == 0u) { return asfloat(s); }
+    uint h = firstbithigh(m);
+    return asfloat(s | ((h + 103u) << 23) | ((m << (23u - h)) & 0x7fffffu));
+}
+uint16_t f32_to_f16_(float f)
+{
+    uint b = asuint(f);
+    uint s = (b >> 16) & 0x8000u;
+    uint a = b & 0x7fffffffu;
+    if (a > 0x7f800000u) { return (uint16_t)(s | 0x7e00u | ((a >> 13) & 0x3ffu)); }
+    if (a >= 0x477ff000u) { return (uint16_t)(s | 0x7c00u); }
+    if (a >= 0x38800000u)
+    {
+        uint r = a - 0x38000000u;
+        return (uint16_t)(s | ((r + 0xfffu + ((r >> 13) & 1u)) >> 13));
+    }
+    if (a <= 0x33000000u) { return (uint16_t)s; }
+    uint man = (a & 0x7fffffu) | 0x800000u;
+    uint shift = 126u - (a >> 23);
+    uint q = man >> shift;
+    uint rem = man & ((1u << shift) - 1u);
+    uint mid = 1u << (shift - 1u);
+    if (rem > mid || (rem == mid && (q & 1u) != 0u)) { q += 1u; }
+    return (uint16_t)(s | q);
+}
+float f16r_(float f) { return f16_to_f32_(f32_to_f16_(f)); }
+";
+
 /// A correctly rounded `float` divide from floating-point operations only: a reciprocal seed, one fused Newton step,
 /// the quotient, then two fused residual corrections. Where both operands and the quotient are finite and between 2^-100
 /// and 2^100 in magnitude (so the reciprocal, the quotient and the residual stay normal) it matches IEEE

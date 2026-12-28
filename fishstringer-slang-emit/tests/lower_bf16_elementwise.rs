@@ -73,7 +73,7 @@ fn divide_declines_by_name() {
         &key(ElementKind::Bf16, VK16),
         &Slang,
     );
-    let e = format!("{:?}", r.err().expect("declined"));
+    let e = format!("{:?}", r.expect_err("declined"));
     assert!(e.contains("bf16 divide is not lowered yet"), "{e}");
 }
 

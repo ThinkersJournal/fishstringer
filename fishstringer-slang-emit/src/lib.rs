@@ -47,8 +47,9 @@
 //! ## v1 scope (honest boundary)
 //!
 //! - Dtypes: `F32`/`F32Strict`→`float`, `F64`→`double`, `I32`→`int`,
-//!   `U32`→`uint`, `I64`→`int64_t`. `F16`/`Bf16`/`S8`/`U8` are declined (no clean scalar
-//!   Slang type in the base profile) — a typed decline via [`Backend::supports_dtype`].
+//!   `U32`→`uint`, `I64`→`int64_t`. `F16`/`Bf16` are stored as `uint16_t` words and computed in `float`, rounded to the
+//!   narrow type after each op (`Div`/`Fma` decline); they and the 8/16-bit integers are gated on the target's arithmetic
+//!   capabilities. Every other dtype is a typed decline by name via [`Backend::supports_dtype`].
 //! - Schedule: [`Schedule::Scalar`] only (the contiguous single-output Elementwise
 //!   path). Every other schedule panics — the honest v1 boundary, same convention
 //!   as the CUDA / CpuC emitters.
@@ -155,10 +156,9 @@ fn slang_ctype(dt: ElementKind) -> Option<&'static str> {
         // UNSHIPPED vocabulary, not a missing one.
         ElementKind::I16 => Some("int16_t"),
         ElementKind::U16 => Some("uint16_t"),
-        // `Bf16` is a 16-bit STORAGE word (`uint16_t`); its arithmetic runs in `float` and is rounded back to bf16 after
-        // every operation, ties to even, as the oracle does.
-        ElementKind::Bf16 => Some("uint16_t"),
-        // F16 remains declined (the spelling seam). See `supports_dtype`.
+        // `F16` and `Bf16` are 16-bit STORAGE words (`uint16_t`) here; their arithmetic runs in `float` and is rounded back to
+        // the narrow type after every operation, ties to even, as the oracle does.
+        ElementKind::F16 | ElementKind::Bf16 => Some("uint16_t"),
         _ => None,
     }
 }
@@ -233,13 +233,14 @@ fn dtype_ok(dt: ElementKind, target: TargetId) -> DtypeSupport {
             | ElementKind::Bool
             | ElementKind::I16
             | ElementKind::U16
+            | ElementKind::F16
             | ElementKind::Bf16
     ) {
         return DtypeSupport::Supported;
     }
-    // `Bf16` is `uint16_t` storage: the 16-bit integer type (`i16`, shaderInt16) AND 16-bit buffer access (`st16`). The
+    // `F16` and `Bf16` are `uint16_t` storage: the 16-bit integer type (`i16`, shaderInt16) AND 16-bit buffer access (`st16`). The
     // arithmetic is `float`, so nothing else is needed. Without `i16` the vocabulary is silent, as for `i16` itself.
-    if dt == ElementKind::Bf16 {
+    if matches!(dt, ElementKind::F16 | ElementKind::Bf16) {
         let has = |t: &str| {
             target
                 .capability_field("arith")
@@ -314,13 +315,45 @@ fn dtype_ok(dt: ElementKind, target: TargetId) -> DtypeSupport {
     }
 }
 
+/// How the elementwise path spells a 16-bit float it computes in `float`.
+#[derive(Clone, Copy)]
+struct Narrow {
+    widen: &'static str,
+    narrow: &'static str,
+    round: &'static str,
+    round_const: fn(f64) -> f64,
+    helpers: &'static str,
+}
+
+impl Narrow {
+    fn of(dt: ElementKind) -> Option<Self> {
+        match dt {
+            ElementKind::F16 => Some(Self {
+                widen: "f16_to_f32_",
+                narrow: "f32_to_f16_",
+                round: "f16r_",
+                round_const: kernel_lower::round_f16,
+                helpers: kernel_lower::F16_HELPERS,
+            }),
+            ElementKind::Bf16 => Some(Self {
+                widen: "bf16_to_f32_",
+                narrow: "f32_to_bf16_",
+                round: "bf16r_",
+                round_const: kernel_lower::round_bf16,
+                helpers: kernel_lower::BF16_HELPERS,
+            }),
+            _ => None,
+        }
+    }
+}
+
 /// Why the elementwise (plan) path declines `dt`, by name. One sentence per dtype, so a decline says what is missing and not
 /// only that something is. (The kernel path, `lower_kernel`, spells `f16`, `bf16` and the packed 4-bit reads on its own;
 /// this is the plan path's `StructuredBuffer<T>`-per-input form.)
 fn dtype_decline_reason(dt: ElementKind) -> &'static str {
     match dt {
         ElementKind::F16 => {
-            "f16 is not lowered yet on the elementwise path: the buffers, the constants and every op need a half-precision spelling and a `f16` arithmetic capability gate"
+            "f16 on the elementwise path is a 16-bit storage word with float arithmetic rounded to f16 after each op; it needs the `i16` and `st16` arithmetic capabilities, which this target does not advertise"
         }
         ElementKind::Bf16 => {
             "bf16 on the elementwise path is a 16-bit storage word with float arithmetic rounded to bf16 after each op; it needs the `i16` and `st16` arithmetic capabilities, which this target does not advertise"
@@ -373,8 +406,8 @@ pub fn unmet_requirements<'a>(
 /// is a compile argument and why it is not gated on device properties.
 pub fn required_slangc_args(dtype: ElementKind) -> &'static [&'static str] {
     match dtype {
-        // bf16 arithmetic runs in `float`, so it takes the float denorm argument.
-        ElementKind::F32 | ElementKind::F32Strict | ElementKind::Bf16 => {
+        // f16 and bf16 arithmetic runs in `float`, so they take the float denorm argument.
+        ElementKind::F32 | ElementKind::F32Strict | ElementKind::F16 | ElementKind::Bf16 => {
             &["-denorm-mode-fp32", "preserve"]
         }
         ElementKind::F64 => &["-denorm-mode-fp64", "preserve"],
@@ -761,21 +794,25 @@ fn emit_scalar_slang(
     for i in 0..n_params {
         s.push_str(&format!("    float p{i} = pb_.p{i};\n"));
     }
-    // A bf16 plan stores `uint16_t` words but computes in `float`: reads widen, every result is rounded back, the store narrows.
-    let bf16 = plan.dtype == ElementKind::Bf16;
-    let cc = if bf16 { "float" } else { ctype };
+    // An f16 or bf16 plan stores `uint16_t` words but computes in `float`: reads widen, every result is rounded back, the
+    // store narrows.
+    let narrow = Narrow::of(plan.dtype);
+    let cc = if narrow.is_some() { "float" } else { ctype };
     let acc = |idx: u8| {
-        Ok(Spelling::Spelled(if bf16 {
-            format!("bf16_to_f32_(input{idx}[i])")
-        } else {
-            format!("input{idx}[i]")
+        Ok(Spelling::Spelled(match narrow {
+            Some(n) => format!("{}(input{idx}[i])", n.widen),
+            None => format!("input{idx}[i]"),
         }))
     };
-    let round = |sp: Spelling| match sp {
-        Spelling::Spelled(t) if bf16 => Spelling::Spelled(format!("bf16r_({t})")),
-        other => other,
+    let round = |sp: Spelling| match (sp, narrow) {
+        (Spelling::Spelled(t), Some(n)) => Spelling::Spelled(format!("{}({t})", n.round)),
+        (other, _) => other,
     };
-    let compute_dt = if bf16 { ElementKind::F32 } else { plan.dtype };
+    let compute_dt = if narrow.is_some() {
+        ElementKind::F32
+    } else {
+        plan.dtype
+    };
     // Through the builder — the only route open to a backend outside the `unpopped` crate, which this one now is. No `.arith()`:
     // Slang lowers no struct-typed dtype, so the C infix default is right for everything it spells.
     let unary = |op, x| slang_unary(op, x, compute_dt, dialect).map(&round);
@@ -785,8 +822,11 @@ fn emit_scalar_slang(
         if op == unpopped::ir::ArithOp::Div {
             return Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
                 op: DeclinedOp::Arith(op),
-                dtype: ElementKind::Bf16,
-                why: "bf16 divide is not lowered yet: a plain float divide is not correctly rounded on every device".to_string(),
+                dtype: plan.dtype,
+                why: format!(
+                    "{} divide is not lowered yet: a plain float divide is not correctly rounded on every device",
+                    dtype_tag(plan.dtype)
+                ),
             }));
         }
         Ok(round(Spelling::Spelled(format!(
@@ -797,16 +837,19 @@ fn emit_scalar_slang(
     let fma = |_a: String, _b: String, _c: String| {
         Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
             op: DeclinedOp::Fma,
-            dtype: ElementKind::Bf16,
-            why: "a bf16 fused multiply-add is not lowered yet".to_string(),
+            dtype: plan.dtype,
+            why: format!(
+                "a {} fused multiply-add is not lowered yet",
+                dtype_tag(plan.dtype)
+            ),
         }))
     };
     let f64_plan = plan.dtype == ElementKind::F64;
     let constant = |v| {
         Ok(Spelling::Spelled(if f64_plan {
             slang_const_f64(v)
-        } else if bf16 {
-            slang_const(kernel_lower::round_bf16(v))
+        } else if let Some(n) = narrow {
+            slang_const((n.round_const)(v))
         } else {
             slang_const(v)
         }))
@@ -814,7 +857,7 @@ fn emit_scalar_slang(
     let mut b = Lowering::builder(&acc, &unary, &binary)
         .select(&select)
         .constant(&constant);
-    if bf16 {
+    if narrow.is_some() {
         b = b.arith(&arith).fma(&fma);
     }
     let lowering = b.build();
@@ -836,10 +879,9 @@ fn emit_scalar_slang(
     for (j, root) in roots.iter().enumerate() {
         // A hetero output (the u8 keep-mask) converts the exact 0/1 predicate at the store, never inside the shared DAG.
         let stored = if plan.out_dtype_of(j) == plan.dtype {
-            if bf16 {
-                format!("f32_to_bf16_({root})")
-            } else {
-                root.clone()
+            match narrow {
+                Some(n) => format!("{}({root})", n.narrow),
+                None => root.clone(),
             }
         } else {
             format!("({}){root}", out_ctype(plan, j, ctype))
@@ -857,8 +899,8 @@ fn emit_scalar_slang(
     if s[helpers_at..].contains(polyfill::HELPER_PREFIX) {
         s.insert_str(helpers_at, polyfill::HELPERS_F32);
     }
-    if bf16 {
-        s.insert_str(helpers_at, kernel_lower::BF16_HELPERS);
+    if let Some(n) = narrow {
+        s.insert_str(helpers_at, n.helpers);
     }
     let kernel = GeneratedKernel::new(name, s);
     if !with_block {
@@ -1964,10 +2006,18 @@ mod tests {
             at("vulkan:sg32.arith-f16-i8", ElementKind::U16),
             DtypeSupport::NotExpressible
         );
-        // A dtype Slang never spells is its own refusal, not a vocabulary gap.
+        // f16 is stored as a 16-bit word here, so it gates on `i16` and `st16`, not on the `f16` token.
         assert_eq!(
             at("vulkan:sg32.arith-f16-i8", ElementKind::F16),
+            DtypeSupport::NotExpressible
+        );
+        assert_eq!(
+            at("vulkan:sg32.arith-f16-i16", ElementKind::F16),
             DtypeSupport::Unsupported
+        );
+        assert_eq!(
+            at("vulkan:sg32.arith-i16-st16", ElementKind::F16),
+            DtypeSupport::Supported
         );
     }
 

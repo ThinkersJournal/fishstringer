@@ -69,6 +69,7 @@ version = "0.37.0"
 name = "fishstringer-kernels-source"
 version = "0.37.0"
 dependencies = [
+ "half",
  "vulkane",
 ]
 
