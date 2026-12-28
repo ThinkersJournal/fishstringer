@@ -58,6 +58,7 @@ const EXPECTED: &[(&str, Outcome)] = &[
     ("MbarArrive", Gap),
     ("MbarArriveDrop", Gap),
     ("PrefetchBulk", Gap),
+    ("Prefetch", Gap),
     ("MbarCompleteTx", Gap),
     ("MbarWait", Gap),
     ("ProxyFence", Gap),
