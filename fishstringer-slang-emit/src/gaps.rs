@@ -161,6 +161,10 @@ fn stmt_gap(s: &Stmt, hlsl: bool) -> Option<String> {
         Stmt::PrefetchBulk { .. } => Some(
             "PrefetchBulk statement (unpopped 0.143): NVIDIA-only bulk prefetch, declined by name on the Slang target".into(),
         ),
+        // Prefetch (unpopped 0.168): an NVIDIA-only one-line prefetch hint; no Slang spelling.
+        Stmt::Prefetch { .. } => Some(
+            "Prefetch statement (unpopped 0.168): NVIDIA-only cache-line prefetch, declined by name on the Slang target".into(),
+        ),
         // CopyUnpack (unpopped 0.58.0): held. It completes on an mbarrier.
         Stmt::CopyUnpack { .. } => Some(
             "CopyUnpack statement: FP4 unpack copy completing on an mbarrier; held, declined by name on the Slang target".into(),

@@ -1401,6 +1401,12 @@ fn stmts(
                     "the ReleaseAsyncGlobal and CopyTensorMulticast statements (unpopped 0.166): declined by name",
                 ));
             }
+            Stmt::Prefetch { .. } => {
+                return Err(no(
+                    kernel,
+                    "the Prefetch statement (unpopped 0.168): NVIDIA only, declined by name",
+                ));
+            }
             Stmt::ClusterProxyFence { .. } => {
                 return Err(no(
                     kernel,
